@@ -55,7 +55,7 @@ public:
    * @param service_namespace Namespace passed to armonik_create_service (empty for single-service workers)
    * @param service_name Name passed to armonik_create_service (empty for single-service workers)
    * @return this ApplicationManager
-   * @note Caches by library_path + service_name; a repeated call with the same values is a no-op.
+   * @note Caches by library_path + service_namespace + service_name; a repeated call with the same values is a no-op.
    */
   ApplicationManager &UseLibrary(const ArmoniK::Sdk::Common::DynamicLibrary &lib,
                                  const std::string &service_namespace = "", const std::string &service_name = "") &;
@@ -131,6 +131,11 @@ private:
    * @brief Path of the currently loaded library (convention mode); empty when in legacy mode
    */
   std::string currentLibraryPath;
+
+  /**
+   * @brief Service namespace used when the current library was loaded (convention mode)
+   */
+  std::string currentLibraryServiceNamespace;
 
   /**
    * @brief Service name used when the current library was loaded (convention mode)

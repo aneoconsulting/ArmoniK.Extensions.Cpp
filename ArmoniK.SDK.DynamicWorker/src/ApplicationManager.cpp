@@ -15,6 +15,8 @@ ApplicationManager &ApplicationManager::UseApplication(const AppId &appId) & {
   }
   service_manager.clear();
   currentLibraryPath.clear();
+  currentLibraryServiceNamespace.clear();
+  currentLibraryServiceName.clear();
   std::string filename(applicationsBasePath + '/' + appId.application_name +
                        (appId.application_version.empty() ? "" : "." + appId.application_version));
   currentLibrary = DynamicLib(filename.c_str());
@@ -58,11 +60,16 @@ armonik::api::worker::ProcessStatus ApplicationManager::Execute(armonik::api::wo
 ApplicationManager &ApplicationManager::UseLibrary(const ArmoniK::Sdk::Common::DynamicLibrary &lib,
                                                    const std::string &service_namespace,
                                                    const std::string &service_name) & {
-  if (lib.library_path == currentLibraryPath && service_name == currentLibraryServiceName) {
+  if (lib.library_path == currentLibraryPath && service_namespace == currentLibraryServiceNamespace &&
+      service_name == currentLibraryServiceName) {
     return *this;
   }
   service_manager.clear();
   currentId.clear();
+  // Reset the cache key so that a failed load below is retried on the next call instead of being skipped
+  currentLibraryPath.clear();
+  currentLibraryServiceNamespace.clear();
+  currentLibraryServiceName.clear();
   currentLibrary = DynamicLib(lib.library_path.c_str());
 
   const std::string prefix = "armonik";
@@ -73,10 +80,11 @@ ApplicationManager &ApplicationManager::UseLibrary(const ArmoniK::Sdk::Common::D
                               currentLibrary.get<armonik_leave_session_t>((prefix + "_leave_session").c_str()),
                               currentLibrary.get<armonik_call_t>((prefix + "_call").c_str())};
 
-  currentLibraryPath = lib.library_path;
-  currentLibraryServiceName = service_name;
   service_manager =
       ServiceManager(functionPointers, ServiceId({lib.library_path, ""}, service_namespace, service_name));
+  currentLibraryPath = lib.library_path;
+  currentLibraryServiceNamespace = service_namespace;
+  currentLibraryServiceName = service_name;
   logger.info("Successfully loaded library " + lib.library_path);
   return *this;
 }

@@ -3,6 +3,7 @@
 #include <armonik/sdk/common/TaskPayload.h>
 #include <armonik/sdk/common/Version.h>
 #include <armonik/worker/utils/WorkerServer.h>
+#include <cstdlib>
 
 int main() {
   ArmoniK::Sdk::Common::Configuration config;
@@ -14,14 +15,16 @@ int main() {
 
   logger.info("Starting ArmoniK SDK worker");
 
+  int exit_code = EXIT_SUCCESS;
   try {
     armonik::api::worker::WorkerServer::create<ArmoniK::Sdk::DynamicWorker::DynamicWorker>(
         armonik::api::common::utils::Configuration(config), config, logger)
         ->run();
   } catch (const std::exception &e) {
     logger.fatal(std::string("Error in worker ") + e.what());
+    exit_code = EXIT_FAILURE;
   }
 
   logger.info("Stopping ArmoniK SDK worker");
-  return 0;
+  return exit_code;
 }
