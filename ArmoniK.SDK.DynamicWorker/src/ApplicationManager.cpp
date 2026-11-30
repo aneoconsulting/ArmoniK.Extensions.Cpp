@@ -18,15 +18,28 @@ ApplicationManager &ApplicationManager::UseApplication(const AppId &appId) & {
   }
   service_manager.clear();
   currentLibraryPath.clear();
+  currentLibraryServiceName.clear();
+  // Forget the current application until the new one is fully loaded, so that a failure below never leaves a stale
+  // cache entry that a later call with the same id would reuse
+  currentId.clear();
   std::string filename(applicationsBasePath + '/' + appId.application_name +
                        (appId.application_version.empty() ? "" : "." + appId.application_version));
+  // This unloads the previous library: from here, functionPointers point into an unloaded library until replaced
   currentLibrary = DynamicLib(filename.c_str());
 
-  functionPointers = ArmoniKFunctionPointers{currentLibrary.get<armonik_create_service_t>("armonik_create_service"),
-                                             currentLibrary.get<armonik_destroy_service_t>("armonik_destroy_service"),
-                                             currentLibrary.get<armonik_enter_session_t>("armonik_enter_session"),
-                                             currentLibrary.get<armonik_leave_session_t>("armonik_leave_session"),
-                                             currentLibrary.get<armonik_call_t>("armonik_call")};
+  try {
+    functionPointers = ArmoniKFunctionPointers{currentLibrary.get<armonik_create_service_t>("armonik_create_service"),
+                                               currentLibrary.get<armonik_destroy_service_t>("armonik_destroy_service"),
+                                               currentLibrary.get<armonik_enter_session_t>("armonik_enter_session"),
+                                               currentLibrary.get<armonik_leave_session_t>("armonik_leave_session"),
+                                               currentLibrary.get<armonik_call_t>("armonik_call")};
+  } catch (...) {
+    // Unload the new library, so that the next call loads it again from scratch, and clear the function pointers,
+    // which would otherwise point into an unloaded library
+    functionPointers.clear();
+    currentLibrary = DynamicLib();
+    throw;
+  }
   currentId = appId;
   logger.info("Successfully loaded application " + appId.application_name + " ( " + appId.application_version + " )");
   return *this;
@@ -37,6 +50,10 @@ ApplicationManager &ApplicationManager::UseService(const ServiceId &serviceId) &
       throw ArmoniK::Sdk::Common::ArmoniKSdkException("No application is loaded");
     }
     service_manager = ServiceManager(functionPointers, serviceId);
+    // The convention cache describes the service created by UseLibrary, which was just replaced: a later UseLibrary
+    // call for the same library must create its service again
+    currentLibraryPath.clear();
+    currentLibraryServiceName.clear();
   }
 
   return *this;

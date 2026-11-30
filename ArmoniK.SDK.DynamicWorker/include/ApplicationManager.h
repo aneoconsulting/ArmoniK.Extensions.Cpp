@@ -52,6 +52,9 @@ public:
    * @note If the appId is different to the current one, the currently loaded service will be destroyed and the
    * application will be unloaded before loading the new one
    * @note If the appId is identical to the current one, this call does nothing
+   * @note If loading fails, nothing is cached: the next call loads the application again from scratch, whatever its
+   * id. A library that loaded but misses a symbol is unloaded.
+   * @throws ArmoniK::Sdk::Common::ArmoniKSdkException if the library cannot be loaded
    */
   ApplicationManager &UseApplication(const AppId &appId) &;
 
@@ -81,7 +84,7 @@ public:
    * @return this Application manager
    * @note If the current service matches the requested service id, then this does nothing
    * @note If the current service is different from the requested service, then this will destroy the current service
-   * before creating the new one
+   * before creating the new one, and forget the library cached by UseLibrary(), whose service it replaced
    */
   ApplicationManager &UseService(const ServiceId &serviceId) &;
 
