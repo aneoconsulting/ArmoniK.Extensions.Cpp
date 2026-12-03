@@ -125,7 +125,9 @@ jobs:
           echo "client_version=${{ needs.versionning.outputs.version}}" >> $GITHUB_OUTPUT
           echo "worker_test_img=$WORKER_TEST_IMG" >> $GITHUB_OUTPUT
 
+      # A pull request from a fork gets no secrets: skip the login and the push.
       - name: Login Docker
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         run: echo ${{ secrets.DOCKER_HUB_TOKEN }} | docker login -u ${{ secrets.DOCKER_HUB_LOGIN }} --password-stdin
 
       - id: deploy
@@ -147,6 +149,7 @@ jobs:
           docker run --rm -t --network host -e GrpcClient__Endpoint="${CONTROL_PLANE_URL}" -e PartitionId=cppdynamic -e WorkerLib__Version="${{ needs.versionning.outputs.version}}" "${{ steps.build.outputs.client_img}}:${{ needs.versionning.outputs.version}}"
 
       - name: Push Docker
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         run: |
           docker push "${{ steps.build.outputs.worker_img}}:${{ steps.build.outputs.worker_version }}"
           docker push "${{ steps.build.outputs.worker_test_img}}:${{ steps.build.outputs.worker_version }}"
