@@ -8,6 +8,10 @@ on:
     branches:
       - main
 
+# On a pull request, every checkout takes the pull request's head commit, not
+# its merge commit: the merge ref is recomputed when the base moves, so jobs
+# could test different commits. Pushes keep the branch, which the versioning
+# reads.
 jobs:
   versionning:
     name: Versionning
@@ -19,7 +23,7 @@ jobs:
     - name: Checkout
       uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
       with:
-        ref: ${{ github.ref }}
+        ref: ${{ github.event.pull_request.head.sha || github.ref }}
         fetch-depth: 0
 
     - name: Generate Version
@@ -45,7 +49,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
           fetch-depth: 0
 
       - name: Run clang-format
@@ -91,7 +95,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
 
       - name: Install ArmoniK Dependencies
         uses: aneoconsulting/ArmoniK.Action.Deploy/dependencies@main
@@ -163,7 +167,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
 
       # Prebuilt MSVC binaries from conda-forge, building gRPC with vcpkg takes hours
       - name: Install dependencies
@@ -192,7 +196,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
 
       # Cached per manifest, kept alive weekly by vcpkg-cache.yml
       - name: Dependencies
@@ -222,7 +226,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
       - name: Build and upload tgz, rpm and deb packages 
         run: |
           cd tools/packaging
