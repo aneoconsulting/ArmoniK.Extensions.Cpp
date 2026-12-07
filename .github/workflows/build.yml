@@ -8,12 +8,14 @@ on:
     branches:
       - main
 
-# Every job checks out the commit that triggered the run, so that all jobs
-# test the same commit even if a branch moves during the run. On a pull
-# request, that is the head commit, not the merge commit, which is recomputed
-# when the base moves. On a push the expression is empty, and the default
-# checkout fetches `github.sha` onto the pushed branch, whose name the
-# versioning reads. `github.ref` would be resolved again by each checkout.
+# A pull request is checked out from its head repository, which is a fork's
+# for a pull request from a fork. The commit, not the branch: a branch name
+# resolves when each checkout runs, so jobs could test different commits if
+# the branch moves during the run.
+env:
+  REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+  REFERENCE: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   versionning:
     name: Versionning
@@ -25,8 +27,17 @@ jobs:
     - name: Checkout
       uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
       with:
-        ref: ${{ github.event.pull_request.head.sha }}
+        repository: ${{ env.REPOSITORY }}
+        ref: ${{ env.REFERENCE }}
         fetch-depth: 0
+
+    # The checkout above is detached, and git-version reads the current branch
+    # to pick the version scheme (main or feature branch). Name the checked out
+    # commit after its branch without moving it.
+    - name: Restore the branch name
+      env:
+        BRANCH: ${{ github.head_ref || github.ref_name }}
+      run: git checkout -B "$BRANCH"
 
     - name: Generate Version
       id: genver
@@ -51,7 +62,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          repository: ${{ env.REPOSITORY }}
+          ref: ${{ env.REFERENCE }}
           fetch-depth: 0
 
       - name: Run clang-format
@@ -97,7 +109,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          repository: ${{ env.REPOSITORY }}
+          ref: ${{ env.REFERENCE }}
 
       - name: Install ArmoniK Dependencies
         uses: aneoconsulting/ArmoniK.Action.Deploy/dependencies@main
@@ -169,7 +182,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          repository: ${{ env.REPOSITORY }}
+          ref: ${{ env.REFERENCE }}
 
       # Prebuilt MSVC binaries from conda-forge, building gRPC with vcpkg takes hours
       - name: Install dependencies
@@ -198,7 +212,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          repository: ${{ env.REPOSITORY }}
+          ref: ${{ env.REFERENCE }}
 
       # Cached per manifest, kept alive weekly by vcpkg-cache.yml
       - name: Dependencies
@@ -228,7 +243,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          repository: ${{ env.REPOSITORY }}
+          ref: ${{ env.REFERENCE }}
       - name: Build and upload tgz, rpm and deb packages 
         run: |
           cd tools/packaging
