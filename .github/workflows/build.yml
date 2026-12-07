@@ -8,10 +8,12 @@ on:
     branches:
       - main
 
-# On a pull request, every checkout takes the pull request's head commit, not
-# its merge commit: the merge ref is recomputed when the base moves, so jobs
-# could test different commits. Pushes keep the branch, which the versioning
-# reads.
+# Every job checks out the commit that triggered the run, so that all jobs
+# test the same commit even if a branch moves during the run. On a pull
+# request, that is the head commit, not the merge commit, which is recomputed
+# when the base moves. On a push the expression is empty, and the default
+# checkout fetches `github.sha` onto the pushed branch, whose name the
+# versioning reads. `github.ref` would be resolved again by each checkout.
 jobs:
   versionning:
     name: Versionning
@@ -23,7 +25,7 @@ jobs:
     - name: Checkout
       uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
       with:
-        ref: ${{ github.event.pull_request.head.sha || github.ref }}
+        ref: ${{ github.event.pull_request.head.sha }}
         fetch-depth: 0
 
     - name: Generate Version
@@ -49,7 +51,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
 
       - name: Run clang-format
@@ -95,7 +97,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Install ArmoniK Dependencies
         uses: aneoconsulting/ArmoniK.Action.Deploy/dependencies@main
@@ -167,7 +169,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ github.event.pull_request.head.sha }}
 
       # Prebuilt MSVC binaries from conda-forge, building gRPC with vcpkg takes hours
       - name: Install dependencies
@@ -196,7 +198,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ github.event.pull_request.head.sha }}
 
       # Cached per manifest, kept alive weekly by vcpkg-cache.yml
       - name: Dependencies
@@ -226,7 +228,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ github.event.pull_request.head.sha }}
       - name: Build and upload tgz, rpm and deb packages 
         run: |
           cd tools/packaging
