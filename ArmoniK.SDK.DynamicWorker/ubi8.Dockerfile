@@ -78,9 +78,10 @@ RUN cmake -DCMAKE_INSTALL_PREFIX=/app/install \
     -DARMONIK_API_DIR=/armonik/api \
     -DBUILD_CLIENT=OFF \
     -DBUILD_DYNAMICWORKER=ON \
+    -DBUILD_DYNAMICWORKER_TEST=ON \
     -DBUILD_END2END=OFF \
     -DVERSION="${WORKER_VERSION}" \
-    /app/source/ && make -j ${PARALLEL_JOBS} && make install && make clean
+    /app/source/ && make -j ${PARALLEL_JOBS} && make install && ctest --test-dir ArmoniK.SDK.DynamicWorker --output-on-failure && make clean
 
 # Start with the latest Alpine base image for the final stage
 FROM registry.access.redhat.com/ubi8 AS runner

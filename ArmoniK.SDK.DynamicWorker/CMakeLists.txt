@@ -14,6 +14,8 @@ if(NOT TARGET ArmoniK.SDK.Common)
     find_package(ArmoniK.SDK.Common REQUIRED CONFIG)
 endif()
 
+find_package(ZLIB REQUIRED)
+
 find_file(ARMONIK_SDK_HEADER ArmoniKSDKInterface.h PATHS ${CMAKE_INSTALL_INCLUDEDIR} ${CMAKE_CURRENT_SOURCE_DIR}/../ArmoniK.SDK.Worker PATH_SUFFIXES armonik/sdk/worker include/armonik/sdk/worker REQUIRED NO_CACHE)
 message(STATUS "Found ArmoniKSDKInterface.h at location ${ARMONIK_SDK_HEADER}")
 get_filename_component(ARMONIK_SDK_HEADER_DIR ${ARMONIK_SDK_HEADER} DIRECTORY)
@@ -25,7 +27,7 @@ setup_options(${PROJECT_NAME})
 split_version(${VERSION})
 setup_lib_version(${PROJECT_NAME})
 
-target_link_libraries(${PROJECT_NAME} PRIVATE ArmoniK.Api.Worker ArmoniK.SDK.Common ArmoniK.Api.Common)
+target_link_libraries(${PROJECT_NAME} PRIVATE ArmoniK.Api.Worker ArmoniK.SDK.Common ArmoniK.Api.Common ZLIB::ZLIB)
 
 target_include_directories(${PROJECT_NAME}
         PUBLIC
@@ -44,3 +46,26 @@ install(TARGETS ${PROJECT_NAME}
         ARCHIVE DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 install(FILES appsettings.json DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)
+
+option(BUILD_DYNAMICWORKER_TEST "Build the DynamicWorker unit tests" OFF)
+if(BUILD_DYNAMICWORKER_TEST)
+    include(FetchContent)
+    FetchContent_Declare(
+        googletest
+        URL https://github.com/google/googletest/archive/03597a01ee50ed33e9dfd640b249b4be3799d395.zip
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    set(INSTALL_GTEST OFF)
+    FetchContent_MakeAvailable(googletest)
+
+    FILE(GLOB_RECURSE SRC_DYNAMICWORKER_TEST_FILES ${CMAKE_CURRENT_SOURCE_DIR}/test/*.cpp)
+    add_executable(${PROJECT_NAME}.Test ${SRC_DYNAMICWORKER_TEST_FILES} ${SOURCES_FILES_DIR}/ZipArchive.cpp)
+    setup_options(${PROJECT_NAME}.Test)
+    target_include_directories(${PROJECT_NAME}.Test PRIVATE "${HEADER_FILES_DIR}")
+    target_link_libraries(${PROJECT_NAME}.Test PRIVATE ArmoniK.SDK.Common ZLIB::ZLIB GTest::gtest_main)
+
+    enable_testing()
+    include(GoogleTest)
+    gtest_discover_tests(${PROJECT_NAME}.Test)
+endif()
