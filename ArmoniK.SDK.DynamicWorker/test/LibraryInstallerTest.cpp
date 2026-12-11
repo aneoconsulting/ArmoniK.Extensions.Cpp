@@ -21,7 +21,7 @@ using TestUtils::TestEntry;
 namespace {
 
 bool Exists(const std::string &path) {
-  struct stat st {};
+  struct stat st{};
   return ::lstat(path.c_str(), &st) == 0;
 }
 

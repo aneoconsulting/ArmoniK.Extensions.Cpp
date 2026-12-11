@@ -44,7 +44,7 @@ protected:
   }
 
   bool Exists(const std::string &relative) const {
-    struct stat st {};
+    struct stat st{};
     return ::lstat((out + "/" + relative).c_str(), &st) == 0;
   }
 

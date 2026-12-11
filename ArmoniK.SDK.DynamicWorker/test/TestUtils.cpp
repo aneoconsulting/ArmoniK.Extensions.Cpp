@@ -106,7 +106,7 @@ std::string ReadFile(const std::string &path) {
 }
 
 void RemoveTree(const std::string &path) {
-  struct stat st {};
+  struct stat st{};
   if (::lstat(path.c_str(), &st) != 0) {
     return;
   }

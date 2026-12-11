@@ -131,7 +131,7 @@ void MakeDirectory(const std::string &path) {
     return;
   }
   const int error = errno;
-  struct stat st {};
+  struct stat st{};
   if (error == EEXIST && ::lstat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
     return;
   }

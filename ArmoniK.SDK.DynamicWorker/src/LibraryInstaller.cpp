@@ -25,7 +25,7 @@ namespace {
  * @brief Removes a file or a directory tree, best effort. Symbolic links are removed, not followed
  */
 void RemoveTree(const std::string &path) {
-  struct stat st {};
+  struct stat st{};
   if (::lstat(path.c_str(), &st) != 0) {
     return;
   }
@@ -156,7 +156,7 @@ LibraryInstaller::Installed LibraryInstaller::InstallArchive(const std::string &
   }
 
   const std::string path = archive_directory + "/" + relative;
-  struct stat st {};
+  struct stat st{};
   if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
     throw ArmoniKSdkException("Library '" + library_path + "' not found in library archive '" + blob_id + "'");
   }
