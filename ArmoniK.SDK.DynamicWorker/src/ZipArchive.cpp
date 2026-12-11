@@ -131,7 +131,7 @@ void MakeDirectory(const std::string &path) {
     return;
   }
   const int error = errno;
-  struct stat st{};
+  struct stat st {};
   if (error == EEXIST && ::lstat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
     return;
   }
@@ -315,7 +315,11 @@ void ExtractFile(const unsigned char *data, std::size_t size, const Entry &entry
 } // namespace
 
 bool IsZipArchive(const char *data, std::size_t size) {
-  return size >= 4 && Read32(reinterpret_cast<const unsigned char *>(data)) == kLocalHeaderSignature;
+  if (size < 4) {
+    return false;
+  }
+  const std::uint32_t signature = Read32(reinterpret_cast<const unsigned char *>(data));
+  return signature == kLocalHeaderSignature || signature == kEndOfCentralDirectorySignature;
 }
 
 std::string NormalizeArchivePath(const std::string &path) {

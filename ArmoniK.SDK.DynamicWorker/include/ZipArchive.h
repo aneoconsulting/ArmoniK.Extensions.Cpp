@@ -13,16 +13,17 @@ namespace DynamicWorker {
  */
 struct ZipLimits {
   /**
-   * @brief Largest total size of the extracted files, in bytes
+   * @brief Largest total size of the extracted files, in bytes. The default, 750 MiB, is the one of the Java worker
    */
-  std::uint64_t max_extracted_size = std::uint64_t(4) << 30;
+  std::uint64_t max_extracted_size = std::uint64_t(750) << 20;
 };
 
 /**
  * @brief Tells whether a buffer holds a zip archive, from its leading signature
  * @param data Buffer
  * @param size Size of the buffer
- * @return true if the buffer starts with the signature of a zip local file header
+ * @return true if the buffer starts with the signature of a zip local file header, or of an end of central directory
+ *         record (an empty archive)
  */
 bool IsZipArchive(const char *data, std::size_t size);
 

@@ -1,10 +1,10 @@
 #pragma once
 
 #include "ApplicationManager.h"
+#include "LibraryInstaller.h"
 #include <armonik/common/logger/local_logger.h>
 #include <armonik/sdk/common/Configuration.h>
 #include <armonik/worker/Worker/ArmoniKWorker.h>
-#include <cstddef>
 #include <string>
 
 namespace ArmoniK {
@@ -22,7 +22,12 @@ public:
    * @note Configuration key: `Worker__LibraryDirectory` (default: $TMPDIR, else /tmp) (type: string)
    * @note Directory where the library blobs are written, or extracted for a zip archive, before they are loaded, in a
    *       private subdirectory created by the worker. Set it to a writable volume when the root filesystem is
-   *       read-only or has no /tmp.
+   *       read-only or has no /tmp. The worker removes its subdirectory when it stops.
+   * @note Configuration key: `Worker__MaxLibraryExtractionSizeMB` (default: 750) (type: integer)
+   * @note Largest total size, in MiB, of the files extracted from a library blob uploaded as a zip archive. A larger
+   *       archive fails the task before anything is written. Each archive stays extracted until the worker stops, so
+   *       keep it below the ephemeral storage of the pod. Checked at startup: a value that is not a positive integer
+   *       stops the worker.
    * @note Configuration key: `Worker__PreloadLibraryPath` (default: empty, no preloading) (type: string)
    * @note Path of a convention-mode library to load at startup, before the first task, together with its service
    *       (armonik_create_service). A task using the same library path, service namespace and service name then
@@ -47,11 +52,6 @@ public:
    */
   armonik::api::worker::ProcessStatus Execute(armonik::api::worker::TaskHandler &taskHandler) override;
 
-  /**
-   * @brief Removes the libraries written by this worker
-   */
-  ~DynamicWorker();
-
 private:
   /**
    * @brief Loads the library given by Worker__PreloadLibraryPath and creates its service, if that key is set
@@ -59,49 +59,6 @@ private:
    * @note A failure is logged as a warning, not thrown
    */
   void PreloadLibrary(const ArmoniK::Sdk::Common::Configuration &config);
-
-  /**
-   * @brief Installs a library blob in this worker's private directory, unless it is already there
-   * @param blob_id Id of the library blob
-   * @param library_path LibraryPath task option: path of the library inside the archive. Unused for a raw library
-   * @param data Content of the blob
-   * @param size Size of the content
-   * @return Path to the library file
-   * @note A zip archive is extracted, as in the Java and C# SDKs, and the library at library_path inside it is
-   *       returned. Any other content is taken as a raw shared library and loaded as is
-   */
-  std::string InstallLibrary(const std::string &blob_id, const std::string &library_path, const char *data,
-                             std::size_t size);
-
-  /**
-   * @brief Creates this worker's private library directory, on first use
-   */
-  void CreateLibraryDirectory();
-
-  /**
-   * @brief Extracts a zip archive blob, unless it is already extracted, and finds the library inside it
-   * @param blob_id Id of the library blob
-   * @param library_path Path of the library inside the archive
-   * @param data Content of the archive
-   * @param size Size of the content
-   * @return Path to the library file
-   */
-  std::string InstallLibraryArchive(const std::string &blob_id, const std::string &library_path, const char *data,
-                                    std::size_t size);
-
-  /**
-   * @brief Writes a raw shared library blob, unless it is already written
-   * @param blob_id Id of the library blob
-   * @param data Content of the library
-   * @param size Size of the content
-   * @return Path to the library file
-   */
-  std::string InstallRawLibrary(const std::string &blob_id, const char *data, std::size_t size);
-
-  /**
-   * @brief Private directory where the library blobs are written, created on first use
-   */
-  std::string library_dir_;
 
   /**
    * @brief Local logger
@@ -114,9 +71,9 @@ private:
   ArmoniK::Sdk::DynamicWorker::ApplicationManager manager;
 
   /**
-   * @brief Directory where library_dir_ is created, from Worker__LibraryDirectory. Empty means $TMPDIR, else /tmp
+   * @brief Installs the library blobs in a private directory, removed when the worker is destroyed
    */
-  std::string library_base_dir_;
+  LibraryInstaller installer_;
 };
 } // namespace DynamicWorker
 } // namespace Sdk

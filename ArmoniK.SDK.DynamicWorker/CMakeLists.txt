@@ -47,20 +47,12 @@ install(TARGETS ${PROJECT_NAME}
 
 install(FILES appsettings.json DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)
 
-option(BUILD_DYNAMICWORKER_TEST "Build the DynamicWorker unit tests" OFF)
 if(BUILD_DYNAMICWORKER_TEST)
-    include(FetchContent)
-    FetchContent_Declare(
-        googletest
-        URL https://github.com/google/googletest/archive/03597a01ee50ed33e9dfd640b249b4be3799d395.zip
-        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    )
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-    set(INSTALL_GTEST OFF)
-    FetchContent_MakeAvailable(googletest)
+    fetch_googletest()
 
     FILE(GLOB_RECURSE SRC_DYNAMICWORKER_TEST_FILES ${CMAKE_CURRENT_SOURCE_DIR}/test/*.cpp)
-    add_executable(${PROJECT_NAME}.Test ${SRC_DYNAMICWORKER_TEST_FILES} ${SOURCES_FILES_DIR}/ZipArchive.cpp)
+    add_executable(${PROJECT_NAME}.Test ${SRC_DYNAMICWORKER_TEST_FILES}
+                   ${SOURCES_FILES_DIR}/ZipArchive.cpp ${SOURCES_FILES_DIR}/LibraryInstaller.cpp)
     setup_options(${PROJECT_NAME}.Test)
     target_include_directories(${PROJECT_NAME}.Test PRIVATE "${HEADER_FILES_DIR}")
     target_link_libraries(${PROJECT_NAME}.Test PRIVATE ArmoniK.SDK.Common ZLIB::ZLIB GTest::gtest_main)
