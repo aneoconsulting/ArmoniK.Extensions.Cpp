@@ -1,4 +1,5 @@
 #include "DynamicWorker.h"
+#include "RunUntilTerminated.h"
 #include <armonik/sdk/common/Configuration.h>
 #include <armonik/sdk/common/TaskPayload.h>
 #include <armonik/sdk/common/Version.h>
@@ -15,9 +16,9 @@ int main() {
   logger.info("Starting ArmoniK SDK worker");
 
   try {
-    armonik::api::worker::WorkerServer::create<ArmoniK::Sdk::DynamicWorker::DynamicWorker>(
-        armonik::api::common::utils::Configuration(config), config, logger)
-        ->run();
+    auto server = armonik::api::worker::WorkerServer::create<ArmoniK::Sdk::DynamicWorker::DynamicWorker>(
+        armonik::api::common::utils::Configuration(config), config, logger);
+    ArmoniK::Sdk::Worker::RunUntilTerminated(*server);
   } catch (const std::exception &e) {
     logger.fatal(std::string("Error in worker ") + e.what());
   }
