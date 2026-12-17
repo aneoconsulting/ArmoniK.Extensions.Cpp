@@ -1,5 +1,9 @@
 #pragma once
 
+// Declares the entry points with ARMONIK_EXPORT: a library defining armonik_create_service after including only this
+// header must still export it on Windows
+#include "ArmoniKSDKInterface.h"
+
 #include <map>
 #include <string>
 
