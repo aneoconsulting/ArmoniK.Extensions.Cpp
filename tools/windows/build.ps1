@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds and installs ArmoniK.Api (client) and the ArmoniK SDK (Client + Common) with MSVC.
+Builds and installs ArmoniK.Api (client and worker) and the ArmoniK SDK (Client, Common and Worker) with MSVC.
 
 .DESCRIPTION
 gRPC, protobuf, abseil, nlohmann_json and zlib come from any CMake prefix passed with
@@ -52,7 +52,7 @@ param(
     # Debug is not offered: conda-forge ships release (/MD) binaries, mixing them with /MDd breaks the STL ABI
     [ValidateSet('Release', 'RelWithDebInfo', 'MinSizeRel')]
     [string]$Config = 'Release',
-    # Build and run a small downstream project against the installed SDK
+    # Build and run small downstream projects against the installed SDK
     [switch]$Verify
 )
 
@@ -129,12 +129,12 @@ if (-not $ApiSource) {
 Write-Host "ArmoniK.Api $ApiVersion, SDK $Version, $Config, prefix $Prefix"
 
 Invoke-CMakeProject -Install -Source (Join-Path $ApiSource 'packages\cpp') -Build (Join-Path $WorkDir 'api') -Options (@(
-    '-DBUILD_CLIENT=ON', '-DBUILD_WORKER=OFF', '-DBUILD_TEST=OFF',
+    '-DBUILD_CLIENT=ON', '-DBUILD_WORKER=ON', '-DBUILD_TEST=OFF',
     "-DCMAKE_PREFIX_PATH=$DepsCMake") + $DepsOptions)
 
 Invoke-CMakeProject -Install -Source $RepoRoot -Build (Join-Path $WorkDir 'sdk') -Options (@(
     "-DARMONIK_API_DIR=$Prefix", "-DCMAKE_PREFIX_PATH=$DepsCMake",
-    '-DBUILD_WORKER=OFF', '-DBUILD_DYNAMICWORKER=OFF', "-DVERSION=$Version") + $DepsOptions)
+    '-DBUILD_WORKER=ON', '-DBUILD_DYNAMICWORKER=OFF', "-DVERSION=$Version") + $DepsOptions)
 
 if ($Verify) {
     $consumerBuild = Join-Path $WorkDir 'consumer'
@@ -144,6 +144,10 @@ if ($Verify) {
     if ($LASTEXITCODE -ne 0) { throw "armonik_sdk_consumer.exe exited with code $LASTEXITCODE" }
     if ($reported -ne $Version) { throw "Consumer reports SDK version '$reported', expected '$Version'" }
     Write-Host "Consumer project built and ran against SDK $reported"
+    # Service DLLs built against ArmoniK.SDK.Worker export the entry points, defaults or overridden
+    $loader = Join-Path $consumerBuild "$Config\armonik_sdk_worker_loader.exe"
+    Invoke-Native $loader @((Join-Path $consumerBuild "$Config\armonik_sdk_worker_service.dll"), 'echo:input')
+    Invoke-Native $loader @((Join-Path $consumerBuild "$Config\armonik_sdk_worker_service_override.dll"), 'override:input')
 }
 
 Write-Host "Done. Configure your project with: `"-DCMAKE_PREFIX_PATH=$Prefix;$DepsCMake`" $($DepsOptions -join ' ')"
