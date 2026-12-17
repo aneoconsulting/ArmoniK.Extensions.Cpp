@@ -1,5 +1,5 @@
 // Trivial service built against ArmoniK.SDK.Worker, loaded by worker_loader.cpp
-#include <armonik/sdk/worker/ArmoniKSDKInterface.h>
+// Includes only ServiceBase.h, as the documentation does: it must be enough to export armonik_create_service
 #include <armonik/sdk/worker/ServiceBase.h>
 
 #include <cstring>
