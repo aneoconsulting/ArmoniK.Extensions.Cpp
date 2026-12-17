@@ -1,4 +1,4 @@
-# Dependencies for building the ArmoniK SDK (Client, Common and Worker) with MSVC.
+# Dependencies for building the ArmoniK SDK (Client + Common) with MSVC.
 # Versions match the last green build-windows-msvc CI run, bump them together.
 #   micromamba create -f tools/windows/environment.yml
 name: armonik-sdk-windows
