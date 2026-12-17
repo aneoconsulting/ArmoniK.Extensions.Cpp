@@ -1,7 +1,26 @@
 #include "armonik/sdk/worker/ArmoniKSDKInterface.h"
+#include "ArmoniKSDKDefaults.h"
 #include "armonik/sdk/common/ArmoniKSdkException.h"
 #include "armonik/sdk/worker/ServiceBase.h"
 #include <cstring>
+
+/*
+ * The armonik_* entry points default to the armonik_*_default functions below, and the user's library may define its
+ * own instead.
+ *
+ * On Linux, each entry point is a weak alias of its default: a definition in the user's library takes precedence.
+ *
+ * With MSVC, there are no weak symbols. Each default entry point is instead defined alone in its own object file
+ * (src/windows/<name>.cpp), and the ArmoniK.SDK.Worker target adds /INCLUDE:<name> to the link of its consumers (see
+ * CMakeLists.txt). The linker only pulls an object file out of a static library to resolve a symbol that is still
+ * undefined: when the user's objects define the entry point, the default object is never linked; otherwise /INCLUDE
+ * makes the linker pull it. The /INCLUDE is needed because nothing in the user's DLL calls the entry points: the
+ * DynamicWorker resolves them by name at run time. Both definitions see the ARMONIK_EXPORT declaration of
+ * ArmoniKSDKInterface.h, so whichever is linked is exported from the DLL. This relies only on the documented library
+ * search rules of the linker, where /alternatename would also need /EXPORT directives in the library that duplicate the
+ * user's dllexport. Do not link ArmoniK.SDK.Worker with /WHOLEARCHIVE: it would link the defaults next to the user's
+ * definitions (LNK2005).
+ */
 
 extern "C" {
 

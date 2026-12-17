@@ -14,6 +14,21 @@
 #include <stddef.h>
 #endif
 
+/**
+ * @brief Exports an entry point from the library loaded by the DynamicWorker
+ * @note On Windows, a DLL only exports the functions marked __declspec(dllexport), and the DynamicWorker resolves the
+ * entry points by name. Define ARMONIK_EXPORT before including this file to override it.
+ */
+#ifndef ARMONIK_EXPORT
+#if defined(_WIN32) || defined(__CYGWIN__)
+#define ARMONIK_EXPORT __declspec(dllexport)
+#elif defined(__GNUC__)
+#define ARMONIK_EXPORT __attribute__((visibility("default")))
+#else
+#define ARMONIK_EXPORT
+#endif
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -51,7 +66,7 @@ typedef enum armonik_status_t {
  * @warning When using the ArmoniK.SDK.Worker library, this function is the only mandatory one to be implemented and \b
  * MUST return a pointer to a subclass of ArmoniK::Sdk::Worker::ServiceBase
  */
-extern void *armonik_create_service(const char *service_namespace, const char *service_name);
+extern ARMONIK_EXPORT void *armonik_create_service(const char *service_namespace, const char *service_name);
 
 /**
  * @brief armonik_create_service function typedef
@@ -65,7 +80,7 @@ typedef void *(*armonik_create_service_t)(const char *service_namespace, const c
  * ServiceBase. You can override this method to add functionality but you should also call
  * armonik_destroy_service_default to destroy the service_context.
  */
-void armonik_destroy_service(void *service_context);
+ARMONIK_EXPORT void armonik_destroy_service(void *service_context);
 
 /**
  * @brief armonik_destroy_service function typedef
@@ -80,7 +95,7 @@ typedef void (*armonik_destroy_service_t)(void *service_context);
  * @note When using the ArmoniK.SDK.Worker library, this function is already implemented and calls the enter_session
  * method of the service.
  */
-void *armonik_enter_session(void *service_context, const char *session_id);
+ARMONIK_EXPORT void *armonik_enter_session(void *service_context, const char *session_id);
 
 /**
  * @brief armonik_enter_session function typedef
@@ -94,7 +109,7 @@ typedef void *(*armonik_enter_session_t)(void *service_context, const char *sess
  * @note When using the ArmoniK.SDK.Worker library, this function is already implemented and calls the leave_session
  * method of the service.
  */
-void armonik_leave_session(void *service_context, void *session_context);
+ARMONIK_EXPORT void armonik_leave_session(void *service_context, void *session_context);
 
 /**
  * @brief armonik_leave_session function typedef
@@ -118,9 +133,9 @@ typedef void (*armonik_callback_t)(void *armonik_context, armonik_status_t statu
  * @param callback Callback provided by ArmoniK to send the result of the execution or details on a failure
  * @return Status of the call. See /ref armonik_status_t for more details
  */
-armonik_status_t armonik_call(void *armonik_context, void *service_context, void *session_context,
-                              const char *function_name, const char *input, size_t input_size,
-                              armonik_callback_t callback);
+ARMONIK_EXPORT armonik_status_t armonik_call(void *armonik_context, void *service_context, void *session_context,
+                                             const char *function_name, const char *input, size_t input_size,
+                                             armonik_callback_t callback);
 
 /**
  * @brief armonik_call function typedef

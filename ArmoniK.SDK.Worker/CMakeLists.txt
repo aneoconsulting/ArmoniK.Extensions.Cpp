@@ -9,6 +9,10 @@ SET(HEADER_FILES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include")
 
 FILE(GLOB_RECURSE SRC_CLIENT_FILES ${SOURCES_FILES_DIR}/*.cpp)
 FILE(GLOB_RECURSE HEADER_CLIENT_FILES ${HEADER_FILES_DIR}/*.h)
+# Default entry points for MSVC, which has no weak symbols. See ArmoniKSDKInterface.cpp
+if(NOT MSVC)
+    list(FILTER SRC_CLIENT_FILES EXCLUDE REGEX "/src/windows/")
+endif()
 
 if(NOT TARGET ArmoniK.SDK.Common)
     find_package(ArmoniK.SDK.Common REQUIRED CONFIG)
@@ -31,6 +35,19 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/../Utils.cmake)
 setup_options(${PROJECT_NAME} -fPIC)
 split_version(${VERSION})
 setup_lib_version(${PROJECT_NAME})
+
+if(MSVC)
+    # Makes the linker pull the default entry points that the consumer does not define. See ArmoniKSDKInterface.cpp
+    # 32-bit x86 decorates the C (__cdecl) symbol names with a leading underscore
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+        set(ARMONIK_SYMBOL_PREFIX "_")
+    else()
+        set(ARMONIK_SYMBOL_PREFIX "")
+    endif()
+    foreach(entry_point destroy_service enter_session leave_session call)
+        target_link_options(${PROJECT_NAME} INTERFACE "/INCLUDE:${ARMONIK_SYMBOL_PREFIX}armonik_${entry_point}")
+    endforeach()
+endif()
 
 # generate the version file for the config file
 write_basic_package_version_file(
