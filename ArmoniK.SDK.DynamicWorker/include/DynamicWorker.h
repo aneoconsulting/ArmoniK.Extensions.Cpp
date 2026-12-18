@@ -22,7 +22,9 @@ public:
    * @note Configuration key: `Worker__LibraryDirectory` (default: $TMPDIR, else /tmp) (type: string)
    * @note Directory where the library blobs are written, or extracted for a zip archive, before they are loaded, in a
    *       private subdirectory created by the worker. Set it to a writable volume when the root filesystem is
-   *       read-only or has no /tmp. The worker removes its subdirectory when it stops.
+   *       read-only or has no /tmp. The worker removes its subdirectory when it stops. On Windows the subdirectory
+   *       inherits the permissions of this directory: outside a dedicated container, use a directory that only the
+   *       worker account can write to.
    * @note Configuration key: `Worker__MaxLibraryExtractionSizeMB` (default: 750) (type: integer)
    * @note Largest total size, in MiB, of the files extracted from a library blob uploaded as a zip archive. A larger
    *       archive fails the task before anything is written. Each archive stays extracted until the worker stops, so
@@ -73,14 +75,16 @@ private:
   armonik::api::common::logger::LocalLogger logger;
 
   /**
+   * @brief Installs the library blobs in a private directory, removed when the worker is destroyed
+   * @note Declared before manager, so destroyed after it: the library is unloaded before its file is removed, which
+   *       Windows refuses for a loaded DLL
+   */
+  LibraryInstaller installer_;
+
+  /**
    * @brief Application manager
    */
   ArmoniK::Sdk::DynamicWorker::ApplicationManager manager;
-
-  /**
-   * @brief Installs the library blobs in a private directory, removed when the worker is destroyed
-   */
-  LibraryInstaller installer_;
 
   /**
    * @brief Directory of the libraries on the worker filesystem, from Worker__LibraryRoot. Empty means no root

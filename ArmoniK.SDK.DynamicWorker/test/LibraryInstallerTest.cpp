@@ -5,7 +5,6 @@
 #include <gtest/gtest.h>
 #include <memory>
 #include <string>
-#include <sys/stat.h>
 #include <vector>
 
 using ArmoniK::Sdk::Common::ArmoniKSdkException;
@@ -13,17 +12,13 @@ using ArmoniK::Sdk::DynamicWorker::LibraryInstaller;
 using ArmoniK::Sdk::DynamicWorker::ParseMaxExtractedSize;
 using ArmoniK::Sdk::DynamicWorker::ZipLimits;
 using TestUtils::BuildZip;
+using TestUtils::Exists;
 using TestUtils::ListDir;
 using TestUtils::ReadFile;
 using TestUtils::RemoveTree;
 using TestUtils::TestEntry;
 
 namespace {
-
-bool Exists(const std::string &path) {
-  struct stat st{};
-  return ::lstat(path.c_str(), &st) == 0;
-}
 
 /**
  * @brief Installs into a fresh base directory, removed after each test
@@ -130,6 +125,21 @@ TEST_F(LibraryInstallerTest, RejectsInvalidBlobIds) {
   EXPECT_TRUE(installer->directory().empty());
   EXPECT_TRUE(ListDir(base).empty());
 }
+
+#ifdef _WIN32
+TEST_F(LibraryInstallerTest, RejectsBlobIdsThatAreNotWindowsFileNames) {
+  const std::string zip = BuildZip({{"lib.dll", "x"}});
+  for (const std::string id : {"a\\b", "c:x", "x:stream", "con", "NUL.txt", "x.", "x "}) {
+    ExpectRejected(id, "lib.dll", zip, "Invalid library blob id");
+  }
+  EXPECT_TRUE(installer->directory().empty());
+}
+
+TEST_F(LibraryInstallerTest, NamesARawLibraryWithTheDllSuffix) {
+  const auto installed = Install("raw", "", "MZ raw library");
+  EXPECT_EQ(installed.path.substr(installed.path.size() - 4), ".dll") << installed.path;
+}
+#endif
 
 TEST_F(LibraryInstallerTest, RemovesItsDirectoryOnDestruction) {
   Install("blob", "lib.so", BuildZip({{"lib.so", "x"}}));

@@ -1,4 +1,5 @@
 #include "LibraryRoot.h"
+#include "Platform.h"
 #include "ZipArchive.h"
 #include <armonik/sdk/common/ArmoniKSdkException.h>
 
@@ -18,7 +19,7 @@ std::string ResolveLibraryPath(const std::string &root, const std::string &libra
                                                     "': Worker__LibraryRoot is set, so a path relative to '" + root +
                                                     "' without '..' is expected (" + e.what() + ")");
   }
-  return root.back() == '/' ? root + relative : root + '/' + relative;
+  return Platform::IsSeparator(root.back()) ? root + relative : root + '/' + relative;
 }
 
 } // namespace DynamicWorker
