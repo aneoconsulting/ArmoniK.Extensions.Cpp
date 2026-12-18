@@ -1,10 +1,10 @@
 #include "ZipArchive.h"
+#include "Platform.h"
 #include <armonik/sdk/common/ArmoniKSdkException.h>
-#include <cerrno>
 #include <cstring>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
+#include <filesystem>
+#include <string>
+#include <system_error>
 #include <vector>
 #include <zlib.h>
 
@@ -29,6 +29,13 @@ constexpr std::uint16_t kFlagEncrypted = 0x0001;
 constexpr std::uint16_t kMethodStored = 0;
 constexpr std::uint16_t kMethodDeflate = 8;
 constexpr std::uint8_t kHostUnix = 3;
+
+// File types of a Unix mode, as stored in the external attributes. Spelled out rather than taken from <sys/stat.h>,
+// which Windows does not have in full (no S_IFLNK): the archive holds Unix values whatever system reads it
+constexpr std::uint32_t kUnixTypeMask = 0170000;
+constexpr std::uint32_t kUnixSymbolicLink = 0120000;
+constexpr std::uint32_t kUnixRegular = 0100000;
+constexpr std::uint32_t kUnixDirectory = 0040000;
 
 [[noreturn]] void Fail(const std::string &message) { throw ArmoniKSdkException("Invalid library archive: " + message); }
 
@@ -60,35 +67,6 @@ struct Entry {
 };
 
 /**
- * @brief Closes a file descriptor on scope exit
- */
-class FileDescriptor {
-public:
-  explicit FileDescriptor(int fd) : fd_(fd) {}
-  FileDescriptor(const FileDescriptor &) = delete;
-  FileDescriptor &operator=(const FileDescriptor &) = delete;
-  ~FileDescriptor() {
-    if (fd_ >= 0) {
-      ::close(fd_);
-    }
-  }
-  int get() const { return fd_; }
-  /**
-   * @brief Closes the descriptor and reports a failure, which a write error may only show at that point
-   */
-  void close(const std::string &path) {
-    const int fd = fd_;
-    fd_ = -1;
-    if (::close(fd) != 0) {
-      throw ArmoniKSdkException("Failed to write " + path + ": " + std::strerror(errno));
-    }
-  }
-
-private:
-  int fd_;
-};
-
-/**
  * @brief Ends an inflate stream on scope exit
  */
 class Inflater {
@@ -109,33 +87,24 @@ private:
   z_stream stream_;
 };
 
-void WriteAll(int fd, const unsigned char *data, std::size_t size, const std::string &path) {
-  while (size > 0) {
-    const ssize_t written = ::write(fd, data, size);
-    if (written < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      throw ArmoniKSdkException("Failed to write " + path + ": " + std::strerror(errno));
-    }
-    data += written;
-    size -= static_cast<std::size_t>(written);
-  }
-}
-
 /**
- * @brief Creates a directory, or checks that a directory already stands there
+ * @brief Creates a directory, or checks that a directory, not a link to one, already stands there
  */
 void MakeDirectory(const std::string &path) {
-  if (::mkdir(path.c_str(), 0700) == 0) {
+  const std::filesystem::path native = Platform::FsPath(path);
+  std::error_code error;
+  if (std::filesystem::create_directory(native, error)) {
+    // Mode 0700 on Linux, as the private directory. On Windows, only clears the read-only attribute
+    std::filesystem::permissions(native, std::filesystem::perms::owner_all, error);
+    if (!error) {
+      return;
+    }
+  } else if (!error && std::filesystem::is_directory(std::filesystem::symlink_status(native, error))) {
     return;
+  } else if (!error) {
+    error = std::make_error_code(std::errc::file_exists);
   }
-  const int error = errno;
-  struct stat st{};
-  if (error == EEXIST && ::lstat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
-    return;
-  }
-  throw ArmoniKSdkException("Failed to create directory " + path + ": " + std::strerror(error));
+  throw ArmoniKSdkException("Failed to create directory " + path + ": " + error.message());
 }
 
 /**
@@ -211,6 +180,8 @@ std::vector<Entry> ReadCentralDirectory(const unsigned char *data, std::size_t s
     }
 
     Entry entry;
+    // The name is written as is on Linux. On Windows, it must be UTF-8, whatever the language encoding flag says:
+    // NormalizeArchivePath refuses any other name before anything is written
     entry.name.assign(reinterpret_cast<const char *>(header + kCentralHeaderSize), name_length);
     entry.method = Read16(header + 10);
     entry.crc = Read32(header + 16);
@@ -228,10 +199,11 @@ std::vector<Entry> ReadCentralDirectory(const unsigned char *data, std::size_t s
     // Unix archives keep the file type in the upper half of the external attributes
     if ((version_made_by >> 8) == kHostUnix) {
       const std::uint32_t mode = external_attributes >> 16;
-      if ((mode & S_IFMT) == S_IFLNK) {
+      if ((mode & kUnixTypeMask) == kUnixSymbolicLink) {
         Fail("entry '" + entry.name + "' is a symbolic link");
       }
-      if ((mode & S_IFMT) != 0 && (mode & S_IFMT) != S_IFREG && (mode & S_IFMT) != S_IFDIR) {
+      if ((mode & kUnixTypeMask) != 0 && (mode & kUnixTypeMask) != kUnixRegular &&
+          (mode & kUnixTypeMask) != kUnixDirectory) {
         Fail("entry '" + entry.name + "' is not a regular file or a directory");
       }
     }
@@ -258,13 +230,14 @@ void ExtractFile(const unsigned char *data, std::size_t size, const Entry &entry
   }
   const unsigned char *compressed = data + data_offset;
 
-  // O_EXCL refuses an entry that appears twice, O_NOFOLLOW a link planted by an earlier entry
-  FileDescriptor fd(::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
-  if (fd.get() < 0) {
-    if (errno == EEXIST) {
+  // Exclusive creation refuses an entry that appears twice, and never follows a link planted by an earlier entry
+  // (O_EXCL | O_NOFOLLOW on Linux, CREATE_NEW on Windows)
+  Platform::NewFile file(path);
+  if (!file.is_open()) {
+    if (file.already_exists()) {
       Fail("entry '" + entry.name + "' appears twice");
     }
-    throw ArmoniKSdkException("Failed to create " + path + ": " + std::strerror(errno));
+    throw ArmoniKSdkException("Failed to create " + path + ": " + file.error());
   }
 
   uLong crc = crc32(0L, Z_NULL, 0);
@@ -273,7 +246,7 @@ void ExtractFile(const unsigned char *data, std::size_t size, const Entry &entry
       Fail("stored entry '" + entry.name + "' has different compressed and uncompressed sizes");
     }
     crc = crc32(crc, compressed, entry.compressed_size);
-    WriteAll(fd.get(), compressed, entry.compressed_size, path);
+    file.Write(compressed, entry.compressed_size);
   } else {
     Inflater inflater;
     z_stream &stream = inflater.stream();
@@ -300,7 +273,7 @@ void ExtractFile(const unsigned char *data, std::size_t size, const Entry &entry
         Fail("entry '" + entry.name + "' is larger than declared");
       }
       crc = crc32(crc, buffer.data(), static_cast<uInt>(produced));
-      WriteAll(fd.get(), buffer.data(), produced, path);
+      file.Write(buffer.data(), produced);
     }
     if (total != entry.uncompressed_size) {
       Fail("entry '" + entry.name + "' is smaller than declared");
@@ -309,7 +282,7 @@ void ExtractFile(const unsigned char *data, std::size_t size, const Entry &entry
   if (crc != entry.crc) {
     Fail("entry '" + entry.name + "' fails its CRC check");
   }
-  fd.close(path);
+  file.Close();
 }
 
 } // namespace
@@ -326,7 +299,9 @@ std::string NormalizeArchivePath(const std::string &path) {
   if (path.empty()) {
     throw ArmoniKSdkException("Empty path");
   }
-  if (path[0] == '/' || path[0] == '\\') {
+  // A drive letter, as in "C:lib" or "C:/lib", makes the path absolute on Windows. UNC and \\?\ paths start with '\\'
+  // and are refused as such
+  if (path[0] == '/' || path[0] == '\\' || Platform::HasDrivePrefix(path)) {
     throw ArmoniKSdkException("Path '" + path + "' is absolute, a path relative to the archive root is expected");
   }
   std::string normalized;
@@ -342,6 +317,11 @@ std::string NormalizeArchivePath(const std::string &path) {
     }
     if (component.find('\0') != std::string::npos) {
       throw ArmoniKSdkException("Path '" + path + "' contains a null character");
+    }
+    // Names that Windows would resolve to another file or to a device. Always valid on Linux
+    const std::string reason = Platform::InvalidComponentReason(component);
+    if (!reason.empty()) {
+      throw ArmoniKSdkException("Path '" + path + "' has a component that " + reason);
     }
     if (!component.empty() && component != ".") {
       if (!normalized.empty()) {

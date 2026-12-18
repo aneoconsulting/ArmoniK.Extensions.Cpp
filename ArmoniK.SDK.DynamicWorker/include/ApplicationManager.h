@@ -70,6 +70,8 @@ public:
    * really unloaded by dlclose, for example those with STB_GNU_UNIQUE symbols (inline or template static variables)
    * or linked with -z nodelete. Loading such a library again reuses the loaded copy: its static state is kept, and
    * through another path (symlink) it keeps the dependencies resolved at its first load.
+   * @note On Windows, FreeLibrary unloads a DLL once its reference count drops to zero, unless it pinned itself. While
+   * a DLL is loaded, any other DLL that imports a DLL of the same name gets the loaded one, whatever its directory.
    */
   ApplicationManager &UseLibrary(const ArmoniK::Sdk::Common::DynamicLibrary &lib,
                                  const std::string &service_namespace = "", const std::string &service_name = "") &;

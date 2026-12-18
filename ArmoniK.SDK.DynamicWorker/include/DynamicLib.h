@@ -11,7 +11,7 @@ namespace DynamicWorker {
 class DynamicLib {
 private:
   /**
-   * @brief Native handle to the dlopen'ed library
+   * @brief Native handle to the loaded library: from dlopen on Linux, an HMODULE from LoadLibraryExW on Windows
    */
   void *handle = nullptr;
 

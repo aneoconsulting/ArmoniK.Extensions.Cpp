@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Builds and installs ArmoniK.Api (client) and the ArmoniK SDK (Client + Common) with MSVC.
+Builds and installs ArmoniK.Api (client and worker) and the ArmoniK SDK (Client + Common + DynamicWorker) with MSVC.
 
 .DESCRIPTION
 gRPC, protobuf, abseil, nlohmann_json and zlib come from any CMake prefix passed with
@@ -52,7 +52,7 @@ param(
     # Debug is not offered: conda-forge ships release (/MD) binaries, mixing them with /MDd breaks the STL ABI
     [ValidateSet('Release', 'RelWithDebInfo', 'MinSizeRel')]
     [string]$Config = 'Release',
-    # Build and run a small downstream project against the installed SDK
+    # Build and run a small downstream project against the installed SDK, and the DynamicWorker unit tests
     [switch]$Verify
 )
 
@@ -129,14 +129,22 @@ if (-not $ApiSource) {
 Write-Host "ArmoniK.Api $ApiVersion, SDK $Version, $Config, prefix $Prefix"
 
 Invoke-CMakeProject -Install -Source (Join-Path $ApiSource 'packages\cpp') -Build (Join-Path $WorkDir 'api') -Options (@(
-    '-DBUILD_CLIENT=ON', '-DBUILD_WORKER=OFF', '-DBUILD_TEST=OFF',
+    '-DBUILD_CLIENT=ON', '-DBUILD_WORKER=ON', '-DBUILD_TEST=OFF',
     "-DCMAKE_PREFIX_PATH=$DepsCMake") + $DepsOptions)
 
-Invoke-CMakeProject -Install -Source $RepoRoot -Build (Join-Path $WorkDir 'sdk') -Options (@(
+$sdkBuild = Join-Path $WorkDir 'sdk'
+$dynamicWorkerTest = if ($Verify) { 'ON' } else { 'OFF' }
+Invoke-CMakeProject -Install -Source $RepoRoot -Build $sdkBuild -Options (@(
     "-DARMONIK_API_DIR=$Prefix", "-DCMAKE_PREFIX_PATH=$DepsCMake",
-    '-DBUILD_WORKER=OFF', '-DBUILD_DYNAMICWORKER=OFF', "-DVERSION=$Version") + $DepsOptions)
+    '-DBUILD_WORKER=OFF', '-DBUILD_DYNAMICWORKER=ON', "-DBUILD_DYNAMICWORKER_TEST=$dynamicWorkerTest",
+    "-DVERSION=$Version") + $DepsOptions)
 
 if ($Verify) {
+    # DynamicWorker unit tests: library installation, zip extraction and path checks on Windows. The tests are
+    # registered in the DynamicWorker subdirectory, which calls enable_testing()
+    Invoke-Native ctest @('--test-dir', (Join-Path $sdkBuild 'ArmoniK.SDK.DynamicWorker'), '-C', $Config,
+        '--output-on-failure', '--no-tests=error')
+
     $consumerBuild = Join-Path $WorkDir 'consumer'
     Invoke-CMakeProject -Source (Join-Path $PSScriptRoot 'consumer') -Build $consumerBuild -Options (@(
         "-DCMAKE_PREFIX_PATH=$Prefix;$DepsCMake") + $DepsOptions)

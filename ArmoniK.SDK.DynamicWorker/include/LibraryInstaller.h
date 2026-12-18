@@ -38,14 +38,16 @@ public:
 
   /**
    * @brief Creates an installer. The private directory is created on first use
-   * @param base_directory Directory where the private directory is created. Empty means $TMPDIR, else /tmp
+   * @param base_directory Directory where the private directory is created. Empty means $TMPDIR if set and not
+   *        empty, else /tmp; on Windows, the directory given by std::filesystem::temp_directory_path
    * @param limits Limits applied when extracting a zip archive
    */
   explicit LibraryInstaller(std::string base_directory, ZipLimits limits = ZipLimits());
 
   /**
    * @brief Removes the private directory, best effort
-   * @note A library still loaded stays mapped after its file is removed
+   * @note On Linux, a library still loaded stays mapped after its file is removed. Windows refuses to remove the file
+   *       of a loaded DLL: unload the libraries first
    */
   ~LibraryInstaller();
 
@@ -61,7 +63,8 @@ public:
    * @return Path to the library file, and whether this call installed it
    * @throws ArmoniKSdkException if the blob id or library_path is invalid, or the blob cannot be installed
    * @note A zip archive is extracted, as in the Java and C# SDKs, and the library at library_path inside it is
-   *       returned. Any other content is taken as a raw shared library and written as is
+   *       returned. Any other content is taken as a raw shared library and written as is, with the
+   *       suffix .so, or .dll on Windows
    */
   Installed Install(const std::string &blob_id, const std::string &library_path, const char *data, std::size_t size);
 
@@ -71,7 +74,7 @@ public:
   const std::string &directory() const { return directory_; }
 
 private:
-  void CreateDirectory();
+  void EnsureDirectory();
   Installed InstallArchive(const std::string &blob_id, const std::string &library_path, const char *data,
                            std::size_t size);
   Installed InstallRaw(const std::string &blob_id, const char *data, std::size_t size);
