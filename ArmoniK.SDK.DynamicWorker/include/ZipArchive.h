@@ -31,9 +31,8 @@ bool IsZipArchive(const char *data, std::size_t size);
  * @brief Normalizes a relative path inside an archive
  * @param path Path, with '/' or '\' as separator
  * @return The path with '/' separators, without empty or "." components
- * @throws ArmoniKSdkException if the path is empty, absolute, or contains a ".." component. On Windows, also if it
- *         starts with a drive letter, or a component is not a plain file name there (see
- *         Platform::InvalidComponentReason): ':', a trailing '.' or ' ', a reserved device name
+ * @throws ArmoniKSdkException if the path is empty, absolute, or contains a ".." component. On Windows, also if a
+ *         component holds ':' or ends with '.' or ' ' (see Platform::InvalidComponentReason)
  */
 std::string NormalizeArchivePath(const std::string &path);
 

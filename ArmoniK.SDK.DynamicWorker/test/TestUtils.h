@@ -29,12 +29,6 @@ std::string BuildZip(const std::vector<TestEntry> &entries, std::uint16_t entry_
 
 std::string ReadFile(const std::string &path);
 
-/**
- * @brief Writes a whole file, replacing it if it exists
- * @return true on success
- */
-bool WriteFile(const std::string &path, const std::string &content);
-
 void RemoveTree(const std::string &path);
 
 /**

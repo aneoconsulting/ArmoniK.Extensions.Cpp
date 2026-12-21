@@ -1,5 +1,6 @@
 #include "LibraryInstaller.h"
 #include "Platform.h"
+#include <algorithm>
 #include <armonik/sdk/common/ArmoniKSdkException.h>
 #include <armonik/sdk/common/DynamicLibrary.h>
 #include <cstdlib>
@@ -17,7 +18,6 @@ using ArmoniK::Sdk::Common::ArmoniKSdkException;
 using ArmoniK::Sdk::Common::DynamicLibrary;
 
 namespace fs = std::filesystem;
-using Platform::FsPath;
 
 namespace {
 /**
@@ -26,14 +26,14 @@ namespace {
 void RemoveTree(const std::string &path) noexcept {
   try {
     std::error_code error;
-    fs::remove_all(FsPath(path), error);
+    fs::remove_all(path, error);
   } catch (...) {
   }
 }
 
 bool Exists(const std::string &path) {
   std::error_code error;
-  return fs::exists(FsPath(path), error);
+  return fs::exists(path, error);
 }
 
 /**
@@ -41,7 +41,7 @@ bool Exists(const std::string &path) {
  */
 std::string Rename(const std::string &from, const std::string &to) {
   std::error_code error;
-  fs::rename(FsPath(from), FsPath(to), error);
+  fs::rename(from, to, error);
   return error ? error.message() : "";
 }
 } // namespace
@@ -77,8 +77,9 @@ LibraryInstaller::~LibraryInstaller() {
 
 LibraryInstaller::Installed LibraryInstaller::Install(const std::string &blob_id, const std::string &library_path,
                                                       const char *data, std::size_t size) {
-  // The blob id names a file: on Windows, it must also be a valid file name there, without '\\' or ':' for instance
-  if (blob_id.empty() || blob_id == "." || blob_id == ".." || blob_id.find('/') != std::string::npos ||
+  // The blob id names a file: no separator ('/', and '\\' on Windows), and on Windows no ':' or trailing '.' or ' '
+  if (blob_id.empty() || blob_id == "." || blob_id == ".." ||
+      std::any_of(blob_id.begin(), blob_id.end(), Platform::IsSeparator) ||
       !Platform::InvalidComponentReason(blob_id).empty()) {
     throw ArmoniKSdkException("Invalid library blob id '" + blob_id + "'");
   }
@@ -156,7 +157,7 @@ LibraryInstaller::Installed LibraryInstaller::InstallArchive(const std::string &
 
   const std::string path = archive_directory + "/" + relative;
   std::error_code error;
-  if (!fs::is_regular_file(FsPath(path), error)) {
+  if (!fs::is_regular_file(path, error)) {
     throw ArmoniKSdkException("Library '" + library_path + "' not found in library archive '" + blob_id + "'");
   }
   return {path, installed};
@@ -174,7 +175,7 @@ LibraryInstaller::Installed LibraryInstaller::InstallRaw(const std::string &blob
   // Write to a temporary file, then rename it, so the library file is either absent or complete
   const std::string tmp_path = path + ".tmp";
   {
-    std::ofstream out(FsPath(tmp_path), std::ios::binary | std::ios::trunc);
+    std::ofstream out(tmp_path, std::ios::binary | std::ios::trunc);
     out.write(data, static_cast<std::streamsize>(size));
     out.close();
     if (!out) {

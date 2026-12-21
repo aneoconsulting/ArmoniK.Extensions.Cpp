@@ -99,22 +99,15 @@ std::string BuildZip(const std::vector<TestEntry> &entries, std::uint16_t entry_
 }
 
 std::string ReadFile(const std::string &path) {
-  std::ifstream in(Platform::FsPath(path), std::ios::binary);
+  std::ifstream in(path, std::ios::binary);
   std::ostringstream ss;
   ss << in.rdbuf();
   return ss.str();
 }
 
-bool WriteFile(const std::string &path, const std::string &content) {
-  std::ofstream out(Platform::FsPath(path), std::ios::binary | std::ios::trunc);
-  out << content;
-  out.close();
-  return static_cast<bool>(out);
-}
-
 void RemoveTree(const std::string &path) {
   std::error_code error;
-  std::filesystem::remove_all(Platform::FsPath(path), error);
+  std::filesystem::remove_all(path, error);
 }
 
 std::string MakeTempDir(const std::string &prefix) {
@@ -124,8 +117,7 @@ std::string MakeTempDir(const std::string &prefix) {
 std::vector<std::string> ListDir(const std::string &path) {
   std::vector<std::string> names;
   std::error_code error;
-  for (std::filesystem::directory_iterator it(Platform::FsPath(path), error), end; !error && it != end;
-       it.increment(error)) {
+  for (std::filesystem::directory_iterator it(path, error), end; !error && it != end; it.increment(error)) {
     names.push_back(it->path().filename().u8string());
   }
   return names;
@@ -133,7 +125,7 @@ std::vector<std::string> ListDir(const std::string &path) {
 
 bool Exists(const std::string &path) {
   std::error_code error;
-  return std::filesystem::exists(std::filesystem::symlink_status(Platform::FsPath(path), error));
+  return std::filesystem::exists(std::filesystem::symlink_status(path, error));
 }
 
 } // namespace TestUtils

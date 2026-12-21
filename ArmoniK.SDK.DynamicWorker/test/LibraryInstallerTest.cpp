@@ -129,7 +129,7 @@ TEST_F(LibraryInstallerTest, RejectsInvalidBlobIds) {
 #ifdef _WIN32
 TEST_F(LibraryInstallerTest, RejectsBlobIdsThatAreNotWindowsFileNames) {
   const std::string zip = BuildZip({{"lib.dll", "x"}});
-  for (const std::string id : {"a\\b", "c:x", "x:stream", "con", "NUL.txt", "x.", "x "}) {
+  for (const std::string id : {"a\\b", "c:x", "x:stream", "x.", "x "}) {
     ExpectRejected(id, "lib.dll", zip, "Invalid library blob id");
   }
   EXPECT_TRUE(installer->directory().empty());

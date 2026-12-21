@@ -91,7 +91,7 @@ private:
  * @brief Creates a directory, or checks that a directory, not a link to one, already stands there
  */
 void MakeDirectory(const std::string &path) {
-  const std::filesystem::path native = Platform::FsPath(path);
+  const std::filesystem::path native(path);
   std::error_code error;
   if (std::filesystem::create_directory(native, error)) {
     // Mode 0700 on Linux, as the private directory. On Windows, only clears the read-only attribute
@@ -299,9 +299,8 @@ std::string NormalizeArchivePath(const std::string &path) {
   if (path.empty()) {
     throw ArmoniKSdkException("Empty path");
   }
-  // A drive letter, as in "C:lib" or "C:/lib", makes the path absolute on Windows. UNC and \\?\ paths start with '\\'
-  // and are refused as such
-  if (path[0] == '/' || path[0] == '\\' || Platform::HasDrivePrefix(path)) {
+  // UNC and \\?\ paths start with '\\'. A drive letter, as in "C:lib", is refused with the ':' below
+  if (path[0] == '/' || path[0] == '\\') {
     throw ArmoniKSdkException("Path '" + path + "' is absolute, a path relative to the archive root is expected");
   }
   std::string normalized;
@@ -318,7 +317,7 @@ std::string NormalizeArchivePath(const std::string &path) {
     if (component.find('\0') != std::string::npos) {
       throw ArmoniKSdkException("Path '" + path + "' contains a null character");
     }
-    // Names that Windows would resolve to another file or to a device. Always valid on Linux
+    // Names that Windows would resolve to another file, such as ".. " to "..". Always valid on Linux
     const std::string reason = Platform::InvalidComponentReason(component);
     if (!reason.empty()) {
       throw ArmoniKSdkException("Path '" + path + "' has a component that " + reason);

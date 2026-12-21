@@ -1,12 +1,12 @@
 #pragma once
 
 #include <cstddef>
-#include <filesystem>
 #include <string>
 
 // The few operations of the DynamicWorker that differ between Linux and Windows and that the C++17 standard library
-// does not offer. Paths are UTF-8 strings. This header does not include <windows.h>, whose macros (CreateDirectory,
-// DeleteFile...) would rename members of other classes.
+// does not offer. Paths are UTF-8 strings: on Windows, the manifest of the executables makes UTF-8 the active code
+// page, which the narrow file functions and std::filesystem::path then use. This header does not include <windows.h>,
+// whose macros (CreateDirectory, DeleteFile...) would rename members of other classes.
 
 namespace ArmoniK {
 namespace Sdk {
@@ -26,25 +26,11 @@ bool IsSeparator(char c);
 /**
  * @brief Tells why a path component cannot be used as a file name on this system
  * @param component Component, without separator
- * @return Empty if the component is valid. Always empty on Linux, where any bytes make a file name. On Windows, a
- *         reason for a component that is not valid UTF-8, holds ':' (drive or alternate data stream) or a character
- *         Windows refuses, ends with '.' or ' ' (Windows strips them, so "..." or ".. " would name ".."), or is a
- *         reserved device name (CON, NUL, COM1...)
+ * @return Empty if the component is valid. Always empty on Linux. On Windows, a reason for a component that holds ':'
+ *         (a drive, as in "C:lib", or an alternate data stream), or ends with '.' or ' ', which Windows strips, so that
+ *         ".. " would name ".."
  */
 std::string InvalidComponentReason(const std::string &component);
-
-/**
- * @brief Whether a path starts with a drive letter, as in "C:" or "C:\". Always false on Linux
- */
-bool HasDrivePrefix(const std::string &path);
-
-/**
- * @brief Converts a UTF-8 path for std::filesystem and the file functions of the system
- * @throws ArmoniKSdkException if the path cannot be converted (invalid UTF-8 on Windows)
- * @note On Linux, the bytes are kept as is. On Windows, an absolute path in the extended-length form \\?\, which the
- *       Win32 file functions need beyond MAX_PATH (260 characters)
- */
-std::filesystem::path FsPath(const std::string &path);
 
 /**
  * @brief Creates a directory with a random name, that no other process created first
