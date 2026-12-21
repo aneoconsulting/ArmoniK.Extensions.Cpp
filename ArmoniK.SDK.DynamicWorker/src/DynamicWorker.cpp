@@ -64,9 +64,6 @@ armonik::api::worker::ProcessStatus DynamicWorker::Execute(armonik::api::worker:
       const auto &deps = taskHandler.getDataDependencies();
       const auto task = ArmoniK::Sdk::Common::ConventionTask::Decode(opts, taskHandler.getPayload(), deps,
                                                                      taskHandler.getExpectedResults());
-      if (task.outputs.size() != 1) {
-        throw ArmoniK::Sdk::Common::ArmoniKSdkException("This worker runs only convention tasks with a single output");
-      }
       auto lib = opts.GetDynamicLibrary();
 
       // Blob-based loading: the client uploads the library as a blob, which ArmoniK downloads before the worker runs.
@@ -91,7 +88,7 @@ armonik::api::worker::ProcessStatus DynamicWorker::Execute(armonik::api::worker:
 
       return manager.UseLibrary(lib, rawOptions.application_namespace(), rawOptions.application_service())
           .UseSession(taskHandler.getSessionId())
-          .Execute(taskHandler, task.method_name, task.inputs, task.outputs);
+          .Execute(taskHandler, task);
     }
 
     // Legacy path: use application_name / application_version based loading
