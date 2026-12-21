@@ -162,7 +162,8 @@ EXCLUDE_PATTERNS       = */cmake-* \
                          */.github/* \
                          */.idea/* \
                          */ArmoniK.SDK.Client.Test/* \
-                         */ArmoniK.SDK.DynamicWorker/test/*
+                         */ArmoniK.SDK.DynamicWorker/test/* \
+                         */ArmoniK.SDK.Worker.UnitTest/*
 EXCLUDE_SYMBOLS        = *::Internal::*
 EXAMPLE_PATH           = ArmoniK.SDK.Worker.Test \
                          ArmoniK.SDK.Client.Test
