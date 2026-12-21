@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ArmoniKSdkException.h"
 #include "Duration.h"
 #include "DynamicLibrary.h"
 #include <map>
@@ -22,6 +23,8 @@ namespace Sdk {
 namespace Common {
 /**
  * @brief Simplified TaskOptions
+ * @note Every member except the conversions from and to armonik::api::grpc::v1::TaskOptions is defined inline,
+ * so that worker libraries can build and read task options without linking ArmoniK.SDK.Common.
  */
 struct TaskOptions {
   /**
@@ -84,7 +87,6 @@ struct TaskOptions {
    * @param maxRetries Max number of retries for the task, defaults to 3
    * @param maxDuration Max task duration, defaults to 5 minutes
    * @param options User defined options map, defaults to an empty map
-   * @note Defined inline, so that worker libraries can build task options without linking ArmoniK.SDK.Common
    */
   TaskOptions(std::string applicationName, std::string applicationVersion, std::string applicationNamespace,
               std::string applicationService, std::string partitionId = "", std::string engineType = "",
@@ -113,21 +115,57 @@ struct TaskOptions {
    * compiled in; for the DynamicWorker, use SetDynamicLibrary, which also sets the library location.
    * @param symbol Name of the method to call
    */
-  void SetConvention(const std::string &symbol);
+  void SetConvention(const std::string &symbol) {
+    options[DynamicLibrary::KeyConventionVersion] = DynamicLibrary::ConventionVersion;
+    options[DynamicLibrary::KeySymbol] = symbol;
+  }
 
   /**
    * @brief Encodes a DynamicLibrary into this->options using the convention keys.
    * Also sets the ConventionVersion key.
    * @param lib DynamicLibrary to encode
    */
-  void SetDynamicLibrary(const DynamicLibrary &lib);
+  void SetDynamicLibrary(const DynamicLibrary &lib) {
+    SetConvention(lib.symbol);
+    options[DynamicLibrary::KeyLibraryPath] = lib.library_path;
+    if (!lib.library_blob_id.empty()) {
+      options[DynamicLibrary::KeyLibraryBlobId] = lib.library_blob_id;
+    }
+  }
 
   /**
    * @brief Decodes a DynamicLibrary from this->options.
    * @return Decoded DynamicLibrary
    * @throws ArmoniKSdkException if the LibraryPath key is missing
    */
-  [[nodiscard]] DynamicLibrary GetDynamicLibrary() const;
+  [[nodiscard]] DynamicLibrary GetDynamicLibrary() const {
+    DynamicLibrary lib;
+
+    // LibraryBlobId: optional — when set, library_path is resolved at runtime from blob storage
+    auto it = options.find(DynamicLibrary::KeyLibraryBlobId);
+    if (it != options.end()) {
+      lib.library_blob_id = it->second;
+    }
+
+    // LibraryPath: required only when LibraryBlobId is not set
+    it = options.find(DynamicLibrary::KeyLibraryPath);
+    if (it == options.end() || it->second.empty()) {
+      if (lib.library_blob_id.empty()) {
+        throw ArmoniKSdkException(std::string("Missing key '") + DynamicLibrary::KeyLibraryPath +
+                                  "' in task options (required when '" + DynamicLibrary::KeyLibraryBlobId +
+                                  "' is not set)");
+      }
+      // Required by the worker for a zip archive blob, which reports it; unused for a raw .so blob
+    } else {
+      lib.library_path = it->second;
+    }
+
+    it = options.find(DynamicLibrary::KeySymbol);
+    if (it != options.end()) {
+      lib.symbol = it->second;
+    }
+    return lib;
+  }
 
   /**
    * @brief Returns the Symbol value (name of the method to call) from this->options.
@@ -136,14 +174,28 @@ struct TaskOptions {
    * @return Method name
    * @throws ArmoniKSdkException if the Symbol key is absent or empty
    */
-  [[nodiscard]] std::string GetSymbol() const;
+  [[nodiscard]] std::string GetSymbol() const {
+    auto it = options.find(DynamicLibrary::KeySymbol);
+    if (it == options.end() || it->second.empty()) {
+      throw ArmoniKSdkException(std::string("Convention task has no method name: set the '") +
+                                DynamicLibrary::KeySymbol + "' task option");
+    }
+    return it->second;
+  }
 
   /**
    * @brief Returns the ConventionVersion value from this->options.
    * @return Convention version string
    * @throws ArmoniKSdkException if the ConventionVersion key is absent
    */
-  [[nodiscard]] std::string GetConventionVersion() const;
+  [[nodiscard]] std::string GetConventionVersion() const {
+    auto it = options.find(DynamicLibrary::KeyConventionVersion);
+    if (it == options.end()) {
+      throw ArmoniKSdkException(std::string("Missing key '") + DynamicLibrary::KeyConventionVersion +
+                                "' in task options");
+    }
+    return it->second;
+  }
 };
 } // namespace Common
 } // namespace Sdk
