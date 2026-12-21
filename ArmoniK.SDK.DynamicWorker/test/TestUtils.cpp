@@ -1,14 +1,14 @@
 #include "TestUtils.h"
-#include <cstdlib>
-#include <dirent.h>
+#include "Platform.h"
+#include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
 #include <sstream>
-#include <sys/stat.h>
-#include <unistd.h>
 #include <zlib.h>
 
 namespace TestUtils {
+
+namespace Platform = ArmoniK::Sdk::DynamicWorker::Platform;
 
 namespace {
 
@@ -106,47 +106,26 @@ std::string ReadFile(const std::string &path) {
 }
 
 void RemoveTree(const std::string &path) {
-  struct stat st{};
-  if (::lstat(path.c_str(), &st) != 0) {
-    return;
-  }
-  if (S_ISDIR(st.st_mode)) {
-    if (DIR *dir = ::opendir(path.c_str())) {
-      while (const dirent *entry = ::readdir(dir)) {
-        const std::string name = entry->d_name;
-        if (name != "." && name != "..") {
-          RemoveTree(path + "/" + name);
-        }
-      }
-      ::closedir(dir);
-    }
-    ::rmdir(path.c_str());
-  } else {
-    ::unlink(path.c_str());
-  }
+  std::error_code error;
+  std::filesystem::remove_all(path, error);
 }
 
 std::string MakeTempDir(const std::string &prefix) {
-  const char *tmpdir = std::getenv("TMPDIR");
-  const std::string tmpl = std::string(tmpdir && *tmpdir ? tmpdir : "/tmp") + "/" + prefix + "-XXXXXX";
-  std::vector<char> name(tmpl.begin(), tmpl.end());
-  name.push_back('\0');
-  EXPECT_NE(::mkdtemp(name.data()), nullptr) << tmpl;
-  return name.data();
+  return Platform::MakePrivateDirectory((std::filesystem::temp_directory_path() / (prefix + "-")).u8string());
 }
 
 std::vector<std::string> ListDir(const std::string &path) {
   std::vector<std::string> names;
-  if (DIR *dir = ::opendir(path.c_str())) {
-    while (const dirent *entry = ::readdir(dir)) {
-      const std::string name = entry->d_name;
-      if (name != "." && name != "..") {
-        names.push_back(name);
-      }
-    }
-    ::closedir(dir);
+  std::error_code error;
+  for (std::filesystem::directory_iterator it(path, error), end; !error && it != end; it.increment(error)) {
+    names.push_back(it->path().filename().u8string());
   }
   return names;
+}
+
+bool Exists(const std::string &path) {
+  std::error_code error;
+  return std::filesystem::exists(std::filesystem::symlink_status(path, error));
 }
 
 } // namespace TestUtils

@@ -1,9 +1,9 @@
 #include "ZipArchive.h"
 #include "TestUtils.h"
 #include <armonik/sdk/common/ArmoniKSdkException.h>
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <string>
-#include <sys/stat.h>
 #include <vector>
 
 using ArmoniK::Sdk::Common::ArmoniKSdkException;
@@ -26,7 +26,7 @@ protected:
   void SetUp() override {
     root = TestUtils::MakeTempDir("zip-test");
     out = root + "/out";
-    ASSERT_EQ(::mkdir(out.c_str(), 0700), 0);
+    ASSERT_TRUE(std::filesystem::create_directory(out));
   }
   void TearDown() override { RemoveTree(root); }
 
@@ -43,10 +43,7 @@ protected:
     }
   }
 
-  bool Exists(const std::string &relative) const {
-    struct stat st{};
-    return ::lstat((out + "/" + relative).c_str(), &st) == 0;
-  }
+  bool Exists(const std::string &relative) const { return TestUtils::Exists(out + "/" + relative); }
 
   std::string root;
   std::string out;
@@ -81,6 +78,46 @@ TEST(ZipArchive, RejectsPathsOutsideTheArchive) {
   EXPECT_THROW(NormalizeArchivePath("lib/../../lib.so"), ArmoniKSdkException);
   EXPECT_THROW(NormalizeArchivePath("lib\\..\\lib.so"), ArmoniKSdkException);
 }
+
+#ifdef _WIN32
+TEST(ZipArchive, RejectsPathsWindowsResolvesElsewhere) {
+  // UNC and device paths: absolute
+  for (const std::string path : {"\\\\server\\share\\lib.dll", "\\\\?\\C:\\lib.dll", "//server/share/lib.dll"}) {
+    try {
+      NormalizeArchivePath(path);
+      ADD_FAILURE() << path << " accepted";
+    } catch (const ArmoniKSdkException &e) {
+      EXPECT_NE(std::string(e.what()).find("absolute"), std::string::npos) << e.what();
+    }
+  }
+  // Drives, streams, and components Windows strips to another name
+  for (const std::string path : {"C:lib.dll", "c:/lib.dll", "lib/file.dll:stream", "lib/.. /lib.dll", "lib/.../lib.dll",
+                                 "lib/lib.dll.", "lib/lib.dll "}) {
+    EXPECT_THROW(NormalizeArchivePath(path), ArmoniKSdkException) << path;
+  }
+  EXPECT_EQ(NormalizeArchivePath("lib/.hidden/a.dll"), "lib/.hidden/a.dll");
+}
+
+TEST_F(ZipExtractTest, RejectsEntriesWindowsResolvesElsewhere) {
+  ExpectRejected(BuildZip({{"C:/evil.dll", "x"}}), "':'");
+  ExpectRejected(BuildZip({{"lib/a.dll:stream", "x"}}), "':'");
+  ExpectRejected(BuildZip({{"lib/.. /evil.dll", "x"}}), "strips");
+}
+
+TEST_F(ZipExtractTest, TakesEveryNameAsUtf8) {
+  // With or without the language encoding flag, as the zip tools of Linux store UTF-8 names without it
+  TestEntry flagged{"flagged-caf\xC3\xA9.dll", "flagged"};
+  flagged.flags = 0x0800;
+  Extract(BuildZip({{"caf\xC3\xA9.dll", "unflagged"}, flagged}));
+  EXPECT_EQ(ReadFile(out + "/caf\xC3\xA9.dll"), "unflagged");
+  EXPECT_EQ(ReadFile(out + "/flagged-caf\xC3\xA9.dll"), "flagged");
+}
+
+TEST_F(ZipExtractTest, RejectsEntriesDifferingOnlyByCase) {
+  // Windows file names are case-insensitive: the second entry would overwrite the first
+  ExpectRejected(BuildZip({{"lib.dll", "first"}, {"LIB.dll", "second"}}), "appears twice");
+}
+#endif
 
 TEST_F(ZipExtractTest, ExtractsStoredAndDeflatedFilesInSubdirectories) {
   const std::string big(200000, 'z'); // more than one inflate buffer

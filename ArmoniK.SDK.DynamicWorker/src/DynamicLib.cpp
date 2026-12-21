@@ -1,33 +1,25 @@
 #include "DynamicLib.h"
+#include "Platform.h"
 #include <armonik/sdk/common/ArmoniKSdkException.h>
 #include <cstdio>
-#include <dlfcn.h>
-#include <stdexcept>
+#include <string>
 
 namespace ArmoniK {
 namespace Sdk {
 namespace DynamicWorker {
 
-DynamicLib::DynamicLib(const char *filename) {
-#ifdef LM_ID_NEWLM
-  auto constexpr openmode = LM_ID_BASE;
-  handle = dlmopen(openmode, filename, RTLD_NOW | RTLD_LOCAL);
-#else
-  handle = dlopen(filename, RTLD_NOW | RTLD_LOCAL);
-#endif
-  if (!handle) {
-    throw ArmoniK::Sdk::Common::ArmoniKSdkException(std::string("Could not dlopen ") + filename + " : " + dlerror());
-  }
-}
+DynamicLib::DynamicLib(const char *filename) : handle(Platform::OpenLibrary(filename)) {}
 
 /**
  * @brief Destructor
  * @note A destructor must not throw: a failed dlclose is reported on stderr instead
  */
 DynamicLib::~DynamicLib() {
-  if (handle && dlclose(handle) != 0) {
-    const char *error = dlerror();
-    std::fprintf(stderr, "DynamicLib: could not dlclose: %s\n", error ? error : "unknown error");
+  if (handle) {
+    const std::string error = Platform::CloseLibrary(handle);
+    if (!error.empty()) {
+      std::fprintf(stderr, "DynamicLib: could not dlclose: %s\n", error.c_str());
+    }
   }
 }
 
@@ -38,7 +30,7 @@ void DynamicLib::unload() {
   if (!handle) {
     return;
   }
-  if (dlclose(handle) == 0) {
+  if (Platform::CloseLibrary(handle).empty()) {
     handle = nullptr;
   } else {
     throw ArmoniK::Sdk::Common::ArmoniKSdkException("Could not dlclose");
@@ -52,7 +44,7 @@ void *DynamicLib::get(const char *symbol_name) const {
   if (!handle) {
     throw ArmoniK::Sdk::Common::ArmoniKSdkException("Was not dlopen'ed");
   }
-  void *sym = dlsym(handle, symbol_name);
+  void *sym = Platform::FindSymbol(handle, symbol_name);
 
   if (!sym) {
     throw ArmoniK::Sdk::Common::ArmoniKSdkException(std::string("Could not find symbol in lib : ") + symbol_name);

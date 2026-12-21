@@ -32,7 +32,7 @@ std::string ReadFile(const std::string &path);
 void RemoveTree(const std::string &path);
 
 /**
- * @brief Creates a fresh directory under $TMPDIR, else /tmp
+ * @brief Creates a fresh private directory under std::filesystem::temp_directory_path()
  */
 std::string MakeTempDir(const std::string &prefix);
 
@@ -40,5 +40,10 @@ std::string MakeTempDir(const std::string &prefix);
  * @brief Lists the names in a directory, without "." and ".."
  */
 std::vector<std::string> ListDir(const std::string &path);
+
+/**
+ * @brief Whether a file of any kind exists at a path. A link is not followed
+ */
+bool Exists(const std::string &path);
 
 } // namespace TestUtils

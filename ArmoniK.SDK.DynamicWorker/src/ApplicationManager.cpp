@@ -72,7 +72,8 @@ ApplicationManager &ApplicationManager::UseLibrary(const ArmoniK::Sdk::Common::D
   currentLibraryServiceNamespace.clear();
   currentLibraryServiceName.clear();
   // Unload the current library before loading the new one: while a file is loaded, dlopen returns it for any path to
-  // the same file, with the dependencies it was loaded with
+  // the same file, with the dependencies it was loaded with. On Windows, a loaded DLL is likewise reused for any import
+  // of a DLL with the same name
   currentLibrary = DynamicLib();
   currentLibrary = DynamicLib(lib.library_path.c_str());
 
