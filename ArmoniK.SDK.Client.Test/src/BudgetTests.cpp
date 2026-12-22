@@ -186,7 +186,9 @@ long long RunUploadBatchAndMeasureElapsedMs(unsigned int call_count, unsigned in
 
 } // namespace
 
-TEST(DownloadByteBudget, tight_budget_bounds_peak_download_memory) {
+// Counts concurrent result handlers rather than memory. That bounds peak download memory because each result is
+// downloaded while its budget reservation is held, and its payload is released before the handler returns.
+TEST(DownloadByteBudget, tight_budget_bounds_concurrent_result_handlers) {
   constexpr unsigned int kTaskCount = 64;
   constexpr size_t kPayloadBytes = 1 * 1024 * 1024; // 1 MiB per result
   constexpr int kThreadPoolSize = 8;

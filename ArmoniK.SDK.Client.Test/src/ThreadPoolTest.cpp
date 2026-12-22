@@ -323,29 +323,28 @@ TEST_F(ThreadPoolTest, BlockedThreadsDoNotExceedLimit) {
   };
   auto leave = [running]() { --*running; };
 
-  {
-    ThreadPool::JoinSet outer(*pool);
-    for (int i = 0; i < 8; ++i) {
-      outer.Spawn([pool, enter, leave]() {
-        enter();
-        ThreadPool::JoinSet inner(*pool);
-        for (int j = 0; j < 4; ++j) {
-          inner.Spawn([enter, leave]() {
-            enter();
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-            leave();
-          });
-        }
-        leave();
-        inner.Wait();
-        enter();
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        leave();
-      });
-    }
-    ThreadPool::JoinSet *outer_ptr = &outer;
-    WITH_TIMEOUT(TIMEOUT, outer_ptr->Wait());
+  // On the heap, as in the other tests: on a timeout, the join set is leaked instead of waited for
+  ThreadPool::JoinSet *outer = new ThreadPool::JoinSet(*pool);
+  for (int i = 0; i < 8; ++i) {
+    outer->Spawn([pool, enter, leave]() {
+      enter();
+      ThreadPool::JoinSet inner(*pool);
+      for (int j = 0; j < 4; ++j) {
+        inner.Spawn([enter, leave]() {
+          enter();
+          std::this_thread::sleep_for(std::chrono::milliseconds(2));
+          leave();
+        });
+      }
+      leave();
+      inner.Wait();
+      enter();
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      leave();
+    });
   }
+  WITH_TIMEOUT(TIMEOUT, outer->Wait());
+  WITH_TIMEOUT(TIMEOUT, delete outer);
 
   EXPECT_LE(max_running->load(), limit);
   EXPECT_GT(max_running->load(), 0);
@@ -355,71 +354,76 @@ TEST_F(ThreadPoolTest, BlockedThreadsDoNotExceedLimit) {
 TEST_F(ThreadPoolTest, UnblockedThreadWaitsForSlot) {
   // A thread leaving a BlockingScope while all slots are taken waits (Pending) for one to free up
   ThreadPool *pool = new ThreadPool(1, *logger_);
-  std::mutex mutex;
-  std::condition_variable cv;
-  bool released = false;
-  auto order = std::make_shared<std::vector<int>>();
-  std::mutex order_mutex;
-  auto push = [&](int x) {
-    std::lock_guard<std::mutex> lock(order_mutex);
-    order->push_back(x);
+  // Shared with the tasks, which may outlive the test on a timeout
+  struct State {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool released = false;
+    std::mutex order_mutex;
+    std::vector<int> order;
+    void push(int x) {
+      std::lock_guard<std::mutex> lock(order_mutex);
+      order.push_back(x);
+    }
   };
+  auto state = std::make_shared<State>();
 
-  {
-    ThreadPool::JoinSet join_set(*pool);
-    join_set.Spawn([&]() {
-      ThreadPool::BlockingWait(mutex, cv, [&]() { return released; });
-      push(2);
-    });
-    join_set.Spawn([&]() {
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        released = true;
-      }
-      cv.notify_all();
-      // The first task is now unblocked, but must not resume before this one ends
-      std::this_thread::sleep_for(std::chrono::milliseconds(20));
-      push(1);
-    });
-    ThreadPool::JoinSet *join_set_ptr = &join_set;
-    WITH_TIMEOUT(TIMEOUT, join_set_ptr->Wait());
-  }
+  ThreadPool::JoinSet *join_set = new ThreadPool::JoinSet(*pool);
+  join_set->Spawn([state]() {
+    ThreadPool::BlockingWait(state->mutex, state->cv, [state]() { return state->released; });
+    state->push(2);
+  });
+  join_set->Spawn([state]() {
+    {
+      std::lock_guard<std::mutex> lock(state->mutex);
+      state->released = true;
+    }
+    state->cv.notify_all();
+    // The first task is now unblocked, but must not resume before this one ends
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    state->push(1);
+  });
+  WITH_TIMEOUT(TIMEOUT, join_set->Wait());
+  WITH_TIMEOUT(TIMEOUT, delete join_set);
 
-  EXPECT_EQ(*order, (std::vector<int>{1, 2}));
+  EXPECT_EQ(state->order, (std::vector<int>{1, 2}));
   WITH_TIMEOUT(TIMEOUT, delete pool);
 }
 
 TEST_F(ThreadPoolTest, BlockedThreadLimit) {
   // Past the blocked-thread limit, entering a BlockingScope throws, unless the limit is not enforced
   ThreadPool *pool = new ThreadPool(1, *logger_, 1);
-  std::mutex mutex;
-  std::condition_variable cv;
-  bool released = false;
-  auto threw = std::make_shared<std::atomic<bool>>(false);
+  // Shared with the tasks, which may outlive the test on a timeout
+  struct State {
+    std::mutex mutex;
+    std::condition_variable cv;
+    bool released = false;
+    std::atomic<bool> threw{false};
+  };
+  auto state = std::make_shared<State>();
+  auto is_released = [state]() { return state->released; };
 
-  {
-    ThreadPool::JoinSet join_set(*pool);
-    join_set.Spawn([&]() { ThreadPool::BlockingWait(mutex, cv, [&]() { return released; }); });
-    join_set.Spawn([&, threw]() {
-      try {
-        ThreadPool::BlockingScope blocking;
-      } catch (const std::runtime_error &) {
-        threw->store(true);
-      }
-      // Without the limit, the slot is still released, so the next task can run and release both waits
-      ThreadPool::BlockingWait(mutex, cv, [&]() { return released; }, false);
-    });
-    join_set.Spawn([&]() {
-      {
-        std::lock_guard<std::mutex> lock(mutex);
-        released = true;
-      }
-      cv.notify_all();
-    });
-    ThreadPool::JoinSet *join_set_ptr = &join_set;
-    WITH_TIMEOUT(TIMEOUT, join_set_ptr->Wait());
-  }
+  ThreadPool::JoinSet *join_set = new ThreadPool::JoinSet(*pool);
+  join_set->Spawn([state, is_released]() { ThreadPool::BlockingWait(state->mutex, state->cv, is_released); });
+  join_set->Spawn([state, is_released]() {
+    try {
+      ThreadPool::BlockingScope blocking;
+    } catch (const std::runtime_error &) {
+      state->threw.store(true);
+    }
+    // Without the limit, the slot is still released, so the next task can run and release both waits
+    ThreadPool::BlockingWait(state->mutex, state->cv, is_released, false);
+  });
+  join_set->Spawn([state]() {
+    {
+      std::lock_guard<std::mutex> lock(state->mutex);
+      state->released = true;
+    }
+    state->cv.notify_all();
+  });
+  WITH_TIMEOUT(TIMEOUT, join_set->Wait());
+  WITH_TIMEOUT(TIMEOUT, delete join_set);
 
-  EXPECT_TRUE(threw->load());
+  EXPECT_TRUE(state->threw.load());
   WITH_TIMEOUT(TIMEOUT, delete pool);
 }
