@@ -130,6 +130,8 @@ jobs:
         id: build
         run: |
           source ./tools/common.sh
+          # WorkerServer::shutdown() (ArmoniK.Api#786) is not released yet
+          export ARMONIK_API_VERSION_DEFAULT=main
           export ARMONIK_SHARED_HOST_PATH=${{ github.workspace }}/infra/infrastructure/quick-deploy/localhost/all-in-one/data
           export WORKER_IMG="dockerhubaneo/armonik-sdk-cpp-dynamicworker"
           export CLIENT_IMG="dockerhubaneo/armonik-sdk-client-test"
