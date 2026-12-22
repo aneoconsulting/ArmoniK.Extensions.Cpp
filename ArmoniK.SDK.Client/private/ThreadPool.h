@@ -414,7 +414,10 @@ public:
   /**
    * @brief Wait for all tasks in the join set to finish
    * @throw If any task has thrown, the exception is thrown by Wait()
+   * @throw std::runtime_error on a thread-pool thread, if the pool already has its maximum number of
+   * blocked threads; std::system_error if no thread can be started for a queued task
    * @note In case of an exception, it does not block until all tasks have finished
+   * @note On a thread-pool thread, the thread gives up its pool slot while it waits (see BlockingScope)
    */
   void Wait();
 };

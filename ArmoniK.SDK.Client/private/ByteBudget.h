@@ -13,7 +13,8 @@ namespace Internal {
 /**
  * @brief Bounds the total number of bytes admitted at once, blocking Acquire() until enough
  * capacity is free. Used to bound peak result-payload memory during WaitResults() independently
- * of thread_pool_'s size.
+ * of thread_pool_'s size, and, with a capacity counted in handlers, as a counting semaphore that
+ * bounds the result handlers running at once.
  */
 class ByteBudget {
 public:
@@ -33,6 +34,10 @@ public:
    * @return true if this single request alone exceeds the whole budget and was admitted anyway
    * because nothing else was reserved to drain first (callers can use this to warn), false
    * otherwise.
+   * @note On a thread-pool thread, the thread gives up its pool slot while it waits (see
+   * ThreadPool::BlockingScope).
+   * @throw std::runtime_error on a thread-pool thread, if the pool already has its maximum number of
+   * blocked threads; std::system_error if no thread can be started for a queued task
    */
   bool Acquire(std::int64_t bytes) {
     if (capacity_ <= 0 || bytes <= 0) {

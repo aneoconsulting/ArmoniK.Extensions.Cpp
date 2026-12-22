@@ -14,13 +14,17 @@ namespace Client {
  *
  * The callbacks run on the SDK thread pool, from inside SessionService::WaitResults().
  *
- * A callback may chain a new SessionService::Submit() on the same session. Two constraints apply:
- * - Do not call SessionService::WaitResults() from a callback: it throws. The nested call could wait
- *   for resources (e.g. GrpcClient__DownloadByteBudget) that its calling callback holds until it
- *   returns, and the number of SDK threads would have no bound.
- * - Do not hold a lock across a SessionService::Submit() call if another callback may take the same
- *   lock. While Submit() waits, other callbacks run on the thread pool; one blocked on that lock
- *   keeps a pool thread the Submit() may need, and the pool can deadlock.
+ * A callback may chain a new SessionService::Submit() on the same session. A WaitResults() called
+ * without task ids also waits for the results of these chained tasks; one called with task ids does not.
+ * Two constraints apply:
+ * - Do not call SessionService::WaitResults() from a callback, on this session or any other: it throws.
+ *   The nested call could wait for resources (e.g. GrpcClient__DownloadByteBudget) that its calling
+ *   callback holds until it returns, and the number of SDK threads would have no bound.
+ * - Do not hold a lock across a SessionService::Submit() call made outside this session's callbacks (from
+ *   the main thread, another thread, or a callback of another session) if callbacks take the same lock.
+ *   Once GrpcClient__ThreadPoolSize callbacks wait on that lock, they hold every pool thread, the
+ *   Submit() cannot upload its tasks, and the pool deadlocks. A callback of this session may hold such a
+ *   lock across Submit(): it gives up its pool thread while Submit() waits.
  */
 class IServiceInvocationHandler {
 public:
