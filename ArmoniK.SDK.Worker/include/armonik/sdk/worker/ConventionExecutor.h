@@ -25,6 +25,9 @@ namespace Worker {
  * Tasks are accepted from any SDK client (C++, Java, C#). The library keys (LibraryPath, LibraryBlobId)
  * are ignored, so a C++ client only needs TaskOptions::SetConvention.
  *
+ * The destructor leaves the current session. For it to run when the worker is stopped, run the worker server
+ * with RunUntilTerminated instead of WorkerServer::run.
+ *
  * @note This header is not compiled into ArmoniK.SDK.Worker, so the library keeps no dependency on
  *       ArmoniK.Api.Worker. Including it requires ArmoniK.Api.Worker and ArmoniK.SDK.Common.
  */
@@ -37,7 +40,11 @@ public:
   explicit ConventionExecutor(ServiceBase &service) : service(service) {}
   ~ConventionExecutor() {
     if (!current_session.empty()) {
-      service.leave_session(session_context);
+      // A destructor must not throw: an exception from the service would terminate the worker
+      try {
+        service.leave_session(session_context);
+      } catch (...) {
+      }
     }
   }
 
