@@ -84,6 +84,32 @@ private:
   std::condition_variable cv_;
 };
 
+/**
+ * @brief Owns bytes reserved from a ByteBudget with Acquire(), and releases them on destruction
+ */
+class ByteBudgetReservation {
+public:
+  /**
+   * @brief Takes ownership of bytes already reserved from budget
+   */
+  ByteBudgetReservation(ByteBudget &budget, std::int64_t bytes) : budget_(&budget), bytes_(bytes) {}
+  ByteBudgetReservation(ByteBudgetReservation &&other) noexcept : budget_(other.budget_), bytes_(other.bytes_) {
+    other.budget_ = nullptr;
+  }
+  ByteBudgetReservation(const ByteBudgetReservation &) = delete;
+  ByteBudgetReservation &operator=(const ByteBudgetReservation &) = delete;
+  ByteBudgetReservation &operator=(ByteBudgetReservation &&) = delete;
+  ~ByteBudgetReservation() {
+    if (budget_ != nullptr) {
+      budget_->Release(bytes_);
+    }
+  }
+
+private:
+  ByteBudget *budget_;
+  std::int64_t bytes_;
+};
+
 } // namespace Internal
 } // namespace Client
 } // namespace Sdk

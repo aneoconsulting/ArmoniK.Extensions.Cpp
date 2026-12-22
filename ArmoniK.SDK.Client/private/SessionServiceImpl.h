@@ -67,6 +67,12 @@ private:
   std::map<std::string, std::shared_ptr<IServiceInvocationHandler>> result_handlers;
 
   /**
+   * @brief Results registered by a Submit() from this session's result handlers, which a running WaitResults()
+   * without task ids adds to the results it waits for
+   */
+  std::vector<std::string> chained_results;
+
+  /**
    * @brief Maps mutex
    */
   std::mutex maps_mutex;

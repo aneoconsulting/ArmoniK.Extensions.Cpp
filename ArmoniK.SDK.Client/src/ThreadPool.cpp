@@ -1,6 +1,7 @@
 #include "ThreadPool.h"
 
 #include <algorithm>
+#include <exception>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -239,6 +240,7 @@ void ThreadPool::StartThread() {
 
 bool ThreadPool::Block(Worker &worker, bool enforce_limit) {
   std::string error;
+  std::exception_ptr start_error;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (enforce_limit && blocked_ >= max_blocked_) {
@@ -259,12 +261,24 @@ bool ThreadPool::Block(Worker &worker, bool enforce_limit) {
       try {
         StartThread();
       } catch (const std::exception &e) {
-        // The slot stays free: the queued task runs once a Running thread or a later Spawn() picks it
-        error = e.what();
+        if (enforce_limit) {
+          // Stay Running and report the failure: blocking with no thread to run the queued task could wait forever
+          --blocked_;
+          ++running_;
+          worker.state = WorkerState::Running;
+          start_error = std::current_exception();
+        } else {
+          // Must not throw: the slot stays free, and the queued task runs once a Running thread or a later
+          // Spawn() picks it
+          error = e.what();
+        }
       }
     }
   }
 
+  if (start_error) {
+    std::rethrow_exception(start_error);
+  }
   if (!error.empty()) {
     Logger().error("Failed to start a thread for a queued task while blocking: " + error);
   }

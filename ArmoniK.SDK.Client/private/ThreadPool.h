@@ -228,6 +228,8 @@ private:
    * @brief Running -> Blocked, handing the released slot to a Pending thread or to a queued task
    * @return false, leaving the thread Running, if enforce_limit and max_blocked_ threads are already
    * Blocked or Pending
+   * @throw std::system_error or std::bad_alloc, leaving the thread Running, if enforce_limit and no thread can be
+   * started for a queued task
    */
   bool Block(Worker &worker, bool enforce_limit);
 
@@ -248,6 +250,8 @@ public:
    * If the pool already has its maximum number of threads inside a BlockingScope, the constructor
    * throws std::runtime_error. With enforce_limit = false (e.g. in a destructor, which must not
    * throw), it goes past the limit instead: keeping the slot could deadlock the awaited tasks.
+   * Likewise, if a thread cannot be started to run a queued task, the constructor rethrows the error, or with
+   * enforce_limit = false logs it and leaves the slot free.
    *
    * @warning Do not hold a lock while leaving the section: it may wait for other pool tasks.
    */
@@ -310,6 +314,11 @@ public:
    * @brief Whether the calling thread is owned by a thread pool
    */
   static bool IsWorkerThread() { return current_pool_ != nullptr; }
+
+  /**
+   * @brief Whether the calling thread is owned by this thread pool
+   */
+  [[nodiscard]] bool OwnsCurrentThread() const { return current_pool_ == this; }
 
   /**
    * @brief Wait on cv until pred() holds, inside a BlockingScope if it does not hold right away
