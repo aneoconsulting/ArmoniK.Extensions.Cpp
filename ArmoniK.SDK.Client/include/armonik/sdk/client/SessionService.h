@@ -124,11 +124,14 @@ public:
 
   /**
    * @brief Waits for the completion of the given tasks
-   * @param task_ids Task ids to wait on. If left empty, will wait for submitted tasks in
+   * @param task_ids Task ids to wait on. If left empty, waits for the tasks submitted before the call, and for those
+   * that result handlers submit during it
    * @param waitBehavior Wait for all tasks completion, any task completion and/or stop waiting if a result is aborted
    * @param options Wait options
    * @note When waiting for all tasks to finish, if tasks are being submitted concurrently with the wait, this function
    * may return before the concurrent tasks submission is complete
+   * @throw armonik::api::common::exceptions::ArmoniKApiException if called from a result handler, of this session or
+   * any other (see IServiceInvocationHandler)
    */
   void WaitResults(std::set<std::string> task_ids = {}, WaitBehavior waitBehavior = All,
                    const WaitOptions &options = WaitOptions());

@@ -215,17 +215,6 @@ void upload_large_result(ArmoniK::Sdk::Client::Internal::ChannelPool &pool, cons
   upload_large_result(pool, session, result_id, reader, data_chunk_max_size, logger);
 }
 
-// Submit()/SubmitRaw() reserve upload_byte_budget_ bytes for the whole call up front, on the calling
-// thread, before spawning anything. A result handler chaining a new submission from inside
-// WaitResults() runs on thread_pool_, so that reservation blocks a pool worker whose freedom is
-// needed to finish (and release the budget for) whichever call currently holds it. With enough
-// concurrent chained calls, every worker ends up blocked this way, deadlocking the pool.
-void EnsureNotCalledFromWorkerThread(const char *entry_point) {
-  if (ThreadPool::IsWorkerThread()) {
-    throw armonik::api::common::exceptions::ArmoniKApiException(std::string(entry_point) +
-                                                                " was called from a result handler (risk of deadlock)");
-  }
-}
 } // namespace
 
 const std::string &SessionServiceImpl::getSession() const { return session; }
@@ -234,8 +223,6 @@ std::vector<std::string> SessionServiceImpl::SubmitRaw(const std::vector<std::st
                                                        const std::vector<std::vector<std::string>> &data_dependencies,
                                                        std::shared_ptr<IServiceInvocationHandler> handler,
                                                        const Common::TaskOptions &task_options) {
-  EnsureNotCalledFromWorkerThread("SubmitRaw");
-
   const std::size_t message_overhead = 128;
   std::size_t data_chunk_max_size = DataChunkMaxSize();
 
@@ -401,12 +388,16 @@ std::vector<std::string> SessionServiceImpl::SubmitRaw(const std::vector<std::st
 
   std::lock_guard<std::mutex> lock(maps_mutex);
 
+  const bool chained = thread_pool_.OwnsCurrentThread();
   for (std::size_t i = 0; i < serialized_payloads.size(); ++i) {
     const auto &result_id = output_result_ids[i];
     const auto &task_id = task_ids[i];
     result_handlers[result_id] = handler;
     resultId_taskId[result_id] = task_id;
     taskId_resultId[task_id] = result_id;
+    if (chained) {
+      chained_results.push_back(result_id);
+    }
   }
 
   return task_ids;
@@ -434,8 +425,6 @@ std::vector<std::string> SessionServiceImpl::Submit(const std::vector<Common::Ta
 std::vector<std::string> SessionServiceImpl::Submit(const std::vector<Common::TaskDefinition> &task_requests,
                                                     std::shared_ptr<IServiceInvocationHandler> handler,
                                                     const Common::TaskOptions &task_options) {
-  EnsureNotCalledFromWorkerThread("Submit");
-
   const std::size_t message_overhead = 128;
   const std::size_t data_chunk_max_size = DataChunkMaxSize();
 
@@ -641,7 +630,8 @@ SessionServiceImpl::SessionServiceImpl(const Common::Properties &properties,
       submit_batch_size_(properties.configuration.get_control_plane().getSubmitBatchSize()),
       override_message_size_(properties.configuration.get_control_plane().getOverrideMessageSize()),
       download_byte_budget_(properties.configuration.get_control_plane().getDownloadByteBudget()),
-      upload_byte_budget_(properties.configuration.get_control_plane().getUploadByteBudget()) {
+      upload_byte_budget_(properties.configuration.get_control_plane().getUploadByteBudget()),
+      handler_budget_(static_cast<std::int64_t>(thread_pool_.MaxThreads())) {
   // Creates a new session
   session = session_id.empty() ? channel_pool.WithChannel([&](std::shared_ptr<grpc::Channel> channel) {
     return armonik::api::client::SessionsClient(armonik::api::grpc::v1::sessions::Sessions::NewStub(channel))
@@ -660,6 +650,14 @@ ARMONIK_SDK_SUPPRESS_DEPRECATED_END
 
 void SessionServiceImpl::WaitResults(std::set<std::string> task_ids, WaitBehavior behavior,
                                      const WaitOptions &options) {
+  // From a result handler (or any thread-pool task), the nested call would wait for handler slots its
+  // callers hold, and its handlers could not be throttled: blocked threads, and with them the number of
+  // pool threads, would then have no bound (JoinSet destructors go past the pool's blocked-thread cap).
+  if (ThreadPool::IsWorkerThread()) {
+    throw armonik::api::common::exceptions::ArmoniKApiException(
+        "WaitResults() was called from a result handler, which is not supported");
+  }
+
   auto function_stop = std::chrono::steady_clock::now() + std::chrono::milliseconds(options.timeout);
 
   bool breakOnError = behavior & WaitBehavior::BreakOnError;
@@ -674,7 +672,9 @@ void SessionServiceImpl::WaitResults(std::set<std::string> task_ids, WaitBehavio
     std::lock_guard<std::mutex> _(maps_mutex);
 
     if (task_ids.empty()) {
-      // If the task set is empty, wait for all the results that have been submitted at the moment of the wait
+      // If the task set is empty, wait for all the results that have been submitted at the moment of the wait,
+      // and for those that result handlers submit during the wait (added after each round)
+      chained_results.clear();
       for (auto &handler : result_handlers) {
         armonik::api::grpc::v1::results::ResultRaw result{};
         result.set_result_id(handler.first);
@@ -697,7 +697,7 @@ void SessionServiceImpl::WaitResults(std::set<std::string> task_ids, WaitBehavio
       }
     }
   }
-  size_t initial_result_size = results.size();
+  bool handled_any = false;
 
   // Batcher to get results in batches
   Batcher<std::string> batcher(wait_batch_size_, [&](std::vector<std::string> &&batch) {
@@ -755,7 +755,11 @@ void SessionServiceImpl::WaitResults(std::set<std::string> task_ids, WaitBehavio
       // potentially starving) thread_pool_ slots shared with unrelated Submit() work.
       std::int64_t result_bytes =
           status == armonik::api::grpc::v1::result_status::RESULT_STATUS_COMPLETED ? result.size() : 0;
-      if (download_byte_budget_.Acquire(result_bytes)) {
+      handler_budget_.Acquire(1);
+      ByteBudgetReservation handler_slot(handler_budget_, 1);
+      const bool oversized = download_byte_budget_.Acquire(result_bytes);
+      ByteBudgetReservation download_bytes(download_byte_budget_, result_bytes);
+      if (oversized) {
         logger_.warning("Downloading a " + std::to_string(result_bytes) +
                         " byte result alone exceeds GrpcClient__DownloadByteBudget (" +
                         std::to_string(download_byte_budget_.capacity()) +
@@ -763,12 +767,12 @@ void SessionServiceImpl::WaitResults(std::set<std::string> task_ids, WaitBehavio
       }
 
       auto result_ptr = std::make_shared<armonik::api::grpc::v1::results::ResultRaw>(std::move(result));
-      join_set.Spawn([&, result_ptr, status, result_bytes]() {
-        struct BudgetGuard {
-          ByteBudget &budget;
-          std::int64_t bytes;
-          ~BudgetGuard() { budget.Release(bytes); }
-        } budget_guard{download_byte_budget_, result_bytes};
+      // The task takes the reservations when it runs; if anything throws before, or the task is dropped unrun,
+      // they are released on destruction
+      auto reservations = std::make_shared<std::pair<ByteBudgetReservation, ByteBudgetReservation>>(
+          std::move(handler_slot), std::move(download_bytes));
+      join_set.Spawn([&, result_ptr, status, reservations]() {
+        const auto held = std::move(*reservations);
 
         auto &result = *result_ptr;
         std::shared_ptr<IServiceInvocationHandler> handler{};
@@ -922,13 +926,27 @@ void SessionServiceImpl::WaitResults(std::set<std::string> task_ids, WaitBehavio
       });
 
       result_it = results.erase(result_it);
+      handled_any = true;
     }
 
     join_set.Wait();
 
+    if (task_ids.empty()) {
+      // Wait as well for the results that the handlers of this round submitted
+      std::lock_guard<std::mutex> _(maps_mutex);
+      for (auto &result_id : chained_results) {
+        if (result_handlers.count(result_id) != 0 && results.count(result_id) == 0) {
+          armonik::api::grpc::v1::results::ResultRaw result{};
+          result.set_result_id(result_id);
+          result.set_status(armonik::api::grpc::v1::result_status::RESULT_STATUS_NOTFOUND);
+          results.emplace(result_id, std::move(result));
+        }
+      }
+      chained_results.clear();
+    }
+
     // If we wait for any and at least one is done, or if we break on error and had an error, then return
-    if ((stopOnFirst && results.size() < initial_result_size) ||
-        (breakOnError && hasError.load(std::memory_order_relaxed))) {
+    if ((stopOnFirst && handled_any) || (breakOnError && hasError.load(std::memory_order_relaxed))) {
       break;
     }
     if (std::chrono::steady_clock::now() > function_stop) {

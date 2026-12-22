@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ThreadPool.h"
 #include <condition_variable>
 #include <cstdint>
 #include <mutex>
@@ -12,7 +13,8 @@ namespace Internal {
 /**
  * @brief Bounds the total number of bytes admitted at once, blocking Acquire() until enough
  * capacity is free. Used to bound peak result-payload memory during WaitResults() independently
- * of thread_pool_'s size.
+ * of thread_pool_'s size, and, with a capacity counted in handlers, as a counting semaphore that
+ * bounds the result handlers running at once.
  */
 class ByteBudget {
 public:
@@ -32,24 +34,30 @@ public:
    * @return true if this single request alone exceeds the whole budget and was admitted anyway
    * because nothing else was reserved to drain first (callers can use this to warn), false
    * otherwise.
+   * @note On a thread-pool thread, the thread gives up its pool slot while it waits (see
+   * ThreadPool::BlockingScope).
+   * @throw std::runtime_error on a thread-pool thread, if the pool already has its maximum number of
+   * blocked threads; std::system_error if no thread can be started for a queued task
    */
   bool Acquire(std::int64_t bytes) {
     if (capacity_ <= 0 || bytes <= 0) {
       return false;
     }
 
-    std::unique_lock<std::mutex> lock(mutex_);
     bool oversized = false;
-    cv_.wait(lock, [&] {
+    // Waiting may take a while if the budget is held by other thread-pool work: leave the pool slot
+    // meanwhile, so that this work can run and release it.
+    ThreadPool::BlockingWait(mutex_, cv_, [&]() -> bool {
       if (used_ == 0 && bytes > capacity_) {
         // Nothing else reserved and this single request alone exceeds the budget: waiting
         // further would block forever without ever freeing room. Let it through instead.
         oversized = true;
-        return true;
+      } else if (used_ + bytes > capacity_) {
+        return false;
       }
-      return used_ + bytes <= capacity_;
+      used_ += bytes;
+      return true;
     });
-    used_ += bytes;
     return oversized;
   }
 
@@ -79,6 +87,32 @@ private:
   std::int64_t used_;
   std::mutex mutex_;
   std::condition_variable cv_;
+};
+
+/**
+ * @brief Owns bytes reserved from a ByteBudget with Acquire(), and releases them on destruction
+ */
+class ByteBudgetReservation {
+public:
+  /**
+   * @brief Takes ownership of bytes already reserved from budget
+   */
+  ByteBudgetReservation(ByteBudget &budget, std::int64_t bytes) : budget_(&budget), bytes_(bytes) {}
+  ByteBudgetReservation(ByteBudgetReservation &&other) noexcept : budget_(other.budget_), bytes_(other.bytes_) {
+    other.budget_ = nullptr;
+  }
+  ByteBudgetReservation(const ByteBudgetReservation &) = delete;
+  ByteBudgetReservation &operator=(const ByteBudgetReservation &) = delete;
+  ByteBudgetReservation &operator=(ByteBudgetReservation &&) = delete;
+  ~ByteBudgetReservation() {
+    if (budget_ != nullptr) {
+      budget_->Release(bytes_);
+    }
+  }
+
+private:
+  ByteBudget *budget_;
+  std::int64_t bytes_;
 };
 
 } // namespace Internal

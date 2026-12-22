@@ -129,7 +129,8 @@ public:
   [[nodiscard]] int getSubmitBatchSize() const;
 
   /**
-   * @brief Number of threads in the thread pool to upload and download results
+   * @brief Maximum number of threads running uploads, downloads and result handlers at once. While result handlers
+   * wait for a chained Submit(), the pool may own up to twice as many threads
    * @return Thread pool size
    * @note Configuration key: `GrpcClient__ThreadPoolSize` (default: 0)
    * @note 0 means hardware concurrency
