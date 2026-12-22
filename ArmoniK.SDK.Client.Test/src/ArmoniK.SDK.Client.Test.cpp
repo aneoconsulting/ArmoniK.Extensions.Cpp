@@ -131,6 +131,61 @@ TEST(testSDK, testEcho) {
   std::cout << "Done" << std::endl;
 }
 
+/**
+ * @brief Echo handler that, on the result of the first task, submits a second task from the handler itself
+ */
+class ChainingEchoHandler final : public ArmoniK::Sdk::Client::IServiceInvocationHandler,
+                                  public std::enable_shared_from_this<ChainingEchoHandler> {
+public:
+  explicit ChainingEchoHandler(ArmoniK::Sdk::Client::SessionService &service) : service(service) {}
+  void HandleResponse(std::string &&result_payload, armonik::api::string_view, armonik::api::string_view) override {
+    {
+      std::lock_guard<std::mutex> lock(mutex);
+      received.push_back(result_payload);
+    }
+    if (result_payload == "first") {
+      service.Submit({ArmoniK::Sdk::Common::TaskPayload("EchoService", "second")}, shared_from_this());
+    }
+  }
+  void HandleError(const std::exception &e, armonik::api::string_view) override {
+    std::lock_guard<std::mutex> lock(mutex);
+    errors.emplace_back(e.what());
+  }
+
+  ArmoniK::Sdk::Client::SessionService &service;
+  std::mutex mutex;
+  std::vector<std::string> received;
+  std::vector<std::string> errors;
+};
+
+TEST(testSDK, testWaitResultsDeliversChainedResults) {
+  // A WaitResults() without task ids also waits for the tasks that a result handler submits during the wait
+  ArmoniK::Sdk::Common::Configuration config;
+  config.add_json_configuration("appsettings.json").add_env_configuration();
+  if (config.get("Worker__Type").empty()) {
+    config.set("Worker__Type", "End2EndTest");
+  }
+
+  ArmoniK::Sdk::Common::TaskOptions session_task_options("libArmoniK.SDK.Worker.Test.so",
+                                                         config.get("WorkerLib__Version"), config.get("Worker__Type"),
+                                                         "EchoService", config.get("PartitionId"));
+  session_task_options.max_retries = 1;
+  ArmoniK::Sdk::Common::Properties properties{config, session_task_options};
+  armonik::api::common::logger::Logger logger{armonik::api::common::logger::writer_console(),
+                                              armonik::api::common::logger::formatter_plain(true),
+                                              armonik::api::common::logger::Level::Info};
+  ArmoniK::Sdk::Client::SessionService service(properties, logger);
+
+  auto handler = std::make_shared<ChainingEchoHandler>(service);
+  service.Submit({ArmoniK::Sdk::Common::TaskPayload("EchoService", "first")}, handler);
+  service.WaitResults();
+
+  EXPECT_TRUE(handler->errors.empty());
+  EXPECT_EQ(handler->received, (std::vector<std::string>{"first", "second"}));
+
+  service.CloseSession();
+}
+
 TEST(testSDK, testAddInt) {
   std::cout << "Doing some computation!" << std::endl;
   // Load configuration from file and environment
