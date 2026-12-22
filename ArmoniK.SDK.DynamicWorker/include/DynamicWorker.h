@@ -73,14 +73,15 @@ private:
   armonik::api::common::logger::LocalLogger logger;
 
   /**
+   * @brief Installs the library blobs in a private directory, removed when the worker is destroyed. Declared before
+   * manager, so that the directory outlives the service and its library
+   */
+  LibraryInstaller installer_;
+
+  /**
    * @brief Application manager
    */
   ArmoniK::Sdk::DynamicWorker::ApplicationManager manager;
-
-  /**
-   * @brief Installs the library blobs in a private directory, removed when the worker is destroyed
-   */
-  LibraryInstaller installer_;
 
   /**
    * @brief Directory of the libraries on the worker filesystem, from Worker__LibraryRoot. Empty means no root

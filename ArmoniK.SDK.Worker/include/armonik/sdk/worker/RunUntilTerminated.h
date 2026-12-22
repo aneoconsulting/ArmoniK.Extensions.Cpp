@@ -60,7 +60,10 @@ inline BOOL WINAPI OnConsoleEvent(DWORD event) {
  */
 class TerminationHandlers {
 public:
-  TerminationHandlers() { SetConsoleCtrlHandler(&OnConsoleEvent, TRUE); }
+  TerminationHandlers() {
+    TerminationSemaphore();
+    SetConsoleCtrlHandler(&OnConsoleEvent, TRUE);
+  }
   ~TerminationHandlers() {
     SetConsoleCtrlHandler(&OnConsoleEvent, FALSE);
     while (TryWaitTermination()) {
@@ -97,8 +100,12 @@ inline void OnTerminationSignal(int) { PostTermination(); }
 class TerminationHandlers {
 public:
   TerminationHandlers() {
+    // Initializes the semaphore now: a static initialization inside the handler is not async-signal-safe
+    TerminationSemaphore();
     struct sigaction action{};
     action.sa_handler = &OnTerminationSignal;
+    // The signal may interrupt any thread, including one running a task: restart its blocking system calls
+    action.sa_flags = SA_RESTART;
     sigemptyset(&action.sa_mask);
     sigaction(SIGTERM, &action, &previous_term);
     sigaction(SIGINT, &action, &previous_int);

@@ -25,7 +25,12 @@ ServiceManager::ServiceManager(ArmoniKFunctionPointers functionsPointers, Servic
   service_context = this->functionPointers.create_service(this->serviceId.service_namespace.c_str(),
                                                           this->serviceId.service_name.c_str());
 }
-ServiceManager::~ServiceManager() { clear(); }
+ServiceManager::~ServiceManager() {
+  try {
+    clear();
+  } catch (...) {
+  }
+}
 ServiceManager &ServiceManager::UseSession(const std::string &sessionId) & {
   if (sessionId != current_session) {
     if (!current_session.empty()) {
@@ -78,12 +83,13 @@ void ServiceManager::clear() {
   if (serviceId.empty()) {
     return;
   }
+  // The state is reset before each call, so that a throwing hook is not called again by a later clear()
   if (!current_session.empty()) {
-    functionPointers.leave_session(service_context, session_context);
     current_session.clear();
+    functionPointers.leave_session(service_context, session_context);
   }
-  functionPointers.destroy_service(service_context);
   serviceId.clear();
+  functionPointers.destroy_service(service_context);
 }
 } // namespace DynamicWorker
 } // namespace Sdk

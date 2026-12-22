@@ -95,7 +95,13 @@ ApplicationManager &ApplicationManager::UseLibrary(const ArmoniK::Sdk::Common::D
 ApplicationManager::~ApplicationManager() {
   // The service must be destroyed while its library is still loaded. Members are destroyed in reverse order of
   // declaration, which would unload currentLibrary before destroying service_manager.
-  service_manager.clear();
+  try {
+    service_manager.clear();
+  } catch (const std::exception &e) {
+    logger.error(std::string("Error while destroying the service: ") + e.what());
+  } catch (...) {
+    logger.error("Unknown error while destroying the service");
+  }
 }
 ApplicationManager::ApplicationManager(const ArmoniK::Sdk::Common::Configuration &config,
                                        const armonik::api::common::logger::Logger &logger)

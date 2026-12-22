@@ -24,8 +24,8 @@ ZipLimits LibraryArchiveLimits(const ArmoniK::Sdk::Common::Configuration &config
 DynamicWorker::DynamicWorker(std::unique_ptr<armonik::api::grpc::v1::agent::Agent::Stub> agent,
                              const ArmoniK::Sdk::Common::Configuration &config,
                              const armonik::api::common::logger::Logger &logger)
-    : ArmoniKWorker(std::move(agent)), logger(logger.local({{"WorkerName", "DynamicWorker"}})), manager(config, logger),
-      installer_(config.get("Worker__LibraryDirectory"), LibraryArchiveLimits(config)),
+    : ArmoniKWorker(std::move(agent)), logger(logger.local({{"WorkerName", "DynamicWorker"}})),
+      installer_(config.get("Worker__LibraryDirectory"), LibraryArchiveLimits(config)), manager(config, logger),
       library_root_(config.get("Worker__LibraryRoot")) {
   PreloadLibrary(config);
 }

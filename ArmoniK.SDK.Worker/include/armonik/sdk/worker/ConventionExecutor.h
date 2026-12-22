@@ -40,7 +40,11 @@ public:
   explicit ConventionExecutor(ServiceBase &service) : service(service) {}
   ~ConventionExecutor() {
     if (!current_session.empty()) {
-      service.leave_session(session_context);
+      // A destructor must not throw: an exception from the service would terminate the worker
+      try {
+        service.leave_session(session_context);
+      } catch (...) {
+      }
     }
   }
 
